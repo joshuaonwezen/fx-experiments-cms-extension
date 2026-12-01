@@ -11,9 +11,8 @@ const base = {
   arms: ['business'],
   cmsVariations: [{name: 'business', status: 'published'}],
   metricCount: 1,
-  target: {content: `ff5371722ce34ab59d1de6595be4334e:en@${HOST}`, route: ''},
+  content: `ff5371722ce34ab59d1de6595be4334e:en@${HOST}`,
   page: PAGE,
-  visitorPaths: ['/personal-banking', '/en/personal-banking'],
   running: [],
   profile: P,
 };
@@ -29,17 +28,16 @@ describe('readiness', () => {
       basePublished: false,
       cmsVariations: [{name: 'business', status: 'draft'}, {name: 'wx_hero', status: 'published'}],
       metricCount: 0,
-      target: {content: `ff5371722ce34ab59d1de6595be4334e:nl@${HOST}`, route: ''},
+      content: `ff5371722ce34ab59d1de6595be4334e:nl@${HOST}`,
       running: null,
     });
     expect(blockers(items)).toEqual(['Publish the original page first.', expect.stringContaining('Publish "business"')]);
     expect(items.filter((i) => !i.ok && !i.blocking).map((i) => i.key)).toEqual(['metric', 'target', 'clash', 'reserved']);
-    expect(items.find((i) => i.key === 'target')?.text).toContain('targets another page');
+    expect(items.find((i) => i.key === 'target')?.text).toContain("doesn't target this page");
   });
 
-  it('flags a legacy route that still reaches the page', () => {
-    const items = readiness({...base, target: {content: '', route: '/personal-banking, /en/personal-banking'}});
-    expect(items.find((i) => i.key === 'target')).toMatchObject({ok: false, text: expect.stringContaining('old route')});
+  it('treats a flag with no content target as reaching no page', () => {
+    expect(readiness({...base, content: ''}).find((i) => i.key === 'target')?.ok).toBe(false);
   });
 
   it('counts a personalization delivery on the same page as a clash', () => {
@@ -49,7 +47,7 @@ describe('readiness', () => {
       ruleKey: 'business',
       ruleName: 'business',
       kind: 'delivery' as const,
-      target: {content: 'ff5371722ce34ab59d1de6595be4334e:en, dcf0e497951c4517ac1a7d7ecff0b853:en', route: '/, /en'},
+      content: 'ff5371722ce34ab59d1de6595be4334e:en, dcf0e497951c4517ac1a7d7ecff0b853:en',
       variations: ['business'],
       flagUrl: '',
     };
@@ -64,7 +62,7 @@ describe('readiness', () => {
       ruleKey: 'r',
       ruleName: 'r',
       kind: 'experiment' as const,
-      target: {content: 'ff5371722ce34ab59d1de6595be4334e:en@harry-cms.vercel.app', route: '/personal-banking'},
+      content: 'ff5371722ce34ab59d1de6595be4334e:en@harry-cms.vercel.app',
       variations: ['x'],
       flagUrl: '',
     };

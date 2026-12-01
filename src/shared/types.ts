@@ -2,7 +2,6 @@
 // {action, params}; the function answers with an Envelope.
 
 import type {SiteProfile} from './profile';
-import type {RuleTarget} from './target';
 
 export type Envelope<T> =
   | {ok: true; result: T}
@@ -91,8 +90,6 @@ export interface ExperimentLink {
   environmentKey: string;
   /** The content target the flag had when linked; informational, the flag stays the authority. */
   content?: string;
-  /** Legacy: links saved before content targets recorded the route instead. */
-  route?: string;
   displayName: string;
   createdAt: string;
   conclusion?: Conclusion;
@@ -111,10 +108,10 @@ export interface RuleSummary {
   variations: Array<{key: string; name: string; percent: number}>;
   metrics: MetricSummary[];
   audienceIds: number[];
-  /** The page(s) the site applies the flag on, including any per-variation override. */
-  target: RuleTarget;
-  /** Some variations override the target, so editing the default would not move them. */
-  targetPerVariation: boolean;
+  /** The page(s) the site applies the flag on (its content variable), including any per-variation override. */
+  content: string;
+  /** Some variations override the content variable, so editing the default would not move them. */
+  contentPerVariation: boolean;
   resultsUrl: string | null;
   /** FX's experiment id for the rule (layer_experiment_id); null until the rule first starts. */
   experimentId: string | null;
@@ -133,8 +130,8 @@ export interface RunningExperiment {
   ruleKey: string;
   ruleName: string;
   kind: 'experiment' | 'delivery';
-  /** The page(s) the rule's served variations apply on. */
-  target: RuleTarget;
+  /** The page(s) the rule's served variations apply on: their content variable. */
+  content: string;
   /** CMS variation keys the rule serves. */
   variations: string[];
   flagUrl: string;
@@ -167,7 +164,7 @@ export interface StatusResult {
     suggestedFlagKey: string;
     /** This page as a content-variable entry (`key:locale@host`): what a new flag targets. */
     target: string;
-    /** The paths visitors request this page on; a legacy route is checked against them. */
+    /** The paths visitors request this page on: where preview links point. */
     visitorPaths: string[];
   };
   cmsVariations: CmsVariation[];

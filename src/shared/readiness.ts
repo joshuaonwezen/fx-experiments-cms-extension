@@ -1,6 +1,6 @@
 import {reservedPrefixOf} from './experiment';
 import type {SiteProfile} from './profile';
-import {appliesTo, reach, type PageIdentity, type RuleTarget} from './target';
+import {appliesTo, type PageIdentity} from './target';
 import type {CmsVariation, RunningExperiment} from './types';
 
 // One list of what has to be true before an experiment starts. The sidebar shows it as a
@@ -20,11 +20,9 @@ export interface ReadinessInput {
   arms: string[];
   cmsVariations: CmsVariation[];
   metricCount: number;
-  /** What the test's flag targets, and the open page it should reach. */
-  target: RuleTarget;
+  /** The test flag's content variable, and the open page it should name. */
+  content: string;
   page: PageIdentity;
-  /** The URLs visitors request the page at, for a legacy route. */
-  visitorPaths: string[];
   /** Live rules on other CMS flags; null when FX couldn't be checked. */
   running: RunningExperiment[] | null;
   profile: SiteProfile;
@@ -37,8 +35,8 @@ export function readiness(input: ReadinessInput): ReadinessItem[] {
   const status = new Map(input.cmsVariations.map((v) => [v.name, v.status]));
   const missing = input.arms.filter((a) => !status.has(a));
   const unpublished = input.arms.filter((a) => status.has(a) && status.get(a) !== 'published');
-  const reached = reach(input.target, input.page, input.visitorPaths);
-  const clashes = (input.running ?? []).filter((r) => appliesTo(r.target, input.page, input.visitorPaths));
+  const targeted = appliesTo(input.content, input.page);
+  const clashes = (input.running ?? []).filter((r) => appliesTo(r.content, input.page));
   const reserved = input.cmsVariations.map((v) => v.name).filter((n) => reservedPrefixOf(n, profile));
 
   const variationsText =
@@ -64,14 +62,11 @@ export function readiness(input: ReadinessInput): ReadinessItem[] {
     },
     {
       key: 'target',
-      ok: reached === 'content',
+      ok: targeted,
       blocking: false,
-      text:
-        reached === 'content'
-          ? 'The test targets this page by its content key, on every URL it has.'
-          : reached === 'route'
-            ? 'The test reaches this page only through its old route, so a new URL would drop it. Target the page instead.'
-            : "Visitors on this page won't enter the test: its flag targets another page.",
+      text: targeted
+        ? 'The test targets this page by its content key, on every URL it has.'
+        : "Visitors on this page won't enter the test: its flag doesn't target this page.",
     },
     {
       key: 'clash',

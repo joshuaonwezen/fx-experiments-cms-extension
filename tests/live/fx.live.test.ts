@@ -100,14 +100,14 @@ describe.runIf(live)('FX lifecycle (live)', () => {
     console.log('audience_conditions after clear', JSON.stringify(ruleset.rules[RULE].audience_conditions));
 
     await fx.setStringDefault((await fx.getFlag(FLAG))!, DEFAULT_PROFILE.contentVariable, SCRATCH_2);
-    const routed = await fx.getFlag(FLAG);
-    console.log('target after update', routed?.variable_definitions?.cms_content?.default_value);
-    expect(routed?.variable_definitions?.cms_content?.default_value).toBe(SCRATCH_2);
+    const targeted = await fx.getFlag(FLAG);
+    console.log('target after update', targeted?.variable_definitions?.cms_content?.default_value);
+    expect(targeted?.variable_definitions?.cms_content?.default_value).toBe(SCRATCH_2);
 
     ruleset = await fx.setRuleRunning(FLAG, RULE, true);
     console.log('after start: ruleset.enabled', ruleset.enabled, 'rule', ruleset.rules[RULE].enabled, ruleset.rules[RULE].status);
     const started = summarizeRule(
-      routed!,
+      targeted!,
       RULE,
       ruleset.rules[RULE],
       ruleset,
@@ -118,8 +118,8 @@ describe.runIf(live)('FX lifecycle (live)', () => {
     );
     console.log('summary', JSON.stringify(started));
     expect(started.running).toBe(true);
-    expect(started.target).toEqual({content: SCRATCH_2, route: ''});
-    expect(started.targetPerVariation).toBe(false);
+    expect(started.content).toBe(SCRATCH_2);
+    expect(started.contentPerVariation).toBe(false);
     expect(ruleset.rule_priorities ?? []).toContain(RULE);
 
     ruleset = await fx.setRuleRunning(FLAG, RULE, false);

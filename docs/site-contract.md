@@ -54,9 +54,7 @@ function targetsPage(value: string, page: {key: string; locale: string; host: st
 }
 ```
 
-### Legacy routes
-
-Flags made before content targets carry a string `cms_route` instead: comma-separated paths, `/section/*` for a section, matched against the raw request path. A site may keep honouring it for flags with no `cms_content`; the extension does the same when it checks for clashes. A flag with neither variable should apply nowhere. The extension's **Target this page** button gives an old flag a content target.
+A flag without `cms_content` should apply nowhere. If an existing flag targets another page, or none, the panel's **Target this page** adds the open page to it.
 
 ## Variations
 

@@ -13,7 +13,7 @@ import {
 } from '../../shared/experiment';
 import {reservedVariationKeys, type SiteProfile} from '../../shared/profile';
 import {blockers, readiness} from '../../shared/readiness';
-import {appliesTo, pageEntry, pageIdentity, withPage, type PageIdentity, type RuleTarget} from '../../shared/target';
+import {appliesTo, pageEntry, pageIdentity, withPage, type PageIdentity} from '../../shared/target';
 import type {
   ActionParams,
   AudienceOption,
@@ -206,7 +206,6 @@ export function deleteCandidates(
   armKeys: string[],
   live: RunningExperiment[] | null,
   page: PageIdentity,
-  paths: string[],
   profile: SiteProfile,
 ): DeleteCandidate[] {
   const ended = link.conclusion;
@@ -217,7 +216,7 @@ export function deleteCandidates(
   }
   for (const rule of live) {
     if (rule.flagKey === link.flagKey && rule.ruleKey === link.ruleKey) continue;
-    if (!appliesTo(rule.target, page, paths)) continue;
+    if (!appliesTo(rule.content, page)) continue;
     // The Flags API fallback can't say which variations a rule serves: keep them all.
     if (rule.variations.length === 0) return [];
     rule.variations.forEach((v) => keep.add(v));
@@ -311,7 +310,7 @@ export async function getStatus(deps: Deps, ref: ContentRef): Promise<StatusResu
     // Rules inside one flag don't compete: FX gives a visitor one rule per flag.
     runningExperiments: live ? live.rules.filter((r) => r.flagKey !== link?.flagKey) : null,
     liveOnSite: link && live?.datafile ? isRuleLive(live.datafile, link.flagKey, link.ruleKey) : null,
-    deleteCandidates: link ? deleteCandidates(content, link, armKeys, live?.rules ?? null, page, paths, profile) : [],
+    deleteCandidates: link ? deleteCandidates(content, link, armKeys, live?.rules ?? null, page, profile) : [],
     otherProjectLink: other ? {flagKey: other.flagKey, displayName: other.displayName} : null,
     settings: {
       projectId: deps.fx.projectId,
@@ -323,15 +322,14 @@ export async function getStatus(deps: Deps, ref: ContentRef): Promise<StatusResu
 }
 
 /** Refuses to start while a blocking readiness item fails (unpublished page or variation). */
-function assertReady(deps: Deps, content: ResolvedContent, arms: string[], target: RuleTarget, metricCount: number) {
+function assertReady(deps: Deps, content: ResolvedContent, arms: string[], target: string, metricCount: number) {
   const items = readiness({
     basePublished: content.basePublished,
     arms: arms.filter((a) => !reservedVariationKeys(deps.profile).includes(a)),
     cmsVariations: content.variations,
     metricCount,
-    target,
+    content: target,
     page: pageOf(content),
-    visitorPaths: [],
     running: [],
     profile: deps.profile,
   });
@@ -340,7 +338,6 @@ function assertReady(deps: Deps, content: ResolvedContent, arms: string[], targe
 }
 
 const pageOf = (content: ResolvedContent): PageIdentity => pageIdentity(content.key, content.locale, content.publicUrl);
-const pathsOf = (content: ResolvedContent) => visitorPaths(content.publicUrl, content.locale, content.primaryLocale);
 
 /**
  * Refuses to start `flagKey` on this page while another CMS experiment or delivery also
@@ -350,8 +347,7 @@ async function assertNoRunningClash(deps: Deps, fx: FxClient, flagKey: string, c
   if (confirmed) return;
   const {rules} = await liveState(deps, fx);
   const page = pageOf(content);
-  const paths = pathsOf(content);
-  const clashes = rules.filter((e) => e.flagKey !== flagKey && appliesTo(e.target, page, paths));
+  const clashes = rules.filter((e) => e.flagKey !== flagKey && appliesTo(e.content, page));
   if (clashes.length === 0) return;
   const names = clashes
     .map((e) => `${e.flagKey} / ${e.ruleKey} (${e.kind === 'delivery' ? 'personalization' : 'experiment'})`)
@@ -410,7 +406,7 @@ export async function createExperiment(deps: Deps, p: CreateExperimentParams): P
   const target = pageEntry(page);
   // Before anything is created, so a refusal leaves FX untouched.
   if (p.start) {
-    assertReady(deps, content, p.variations, {content: target, route: ''}, p.eventIds.length);
+    assertReady(deps, content, p.variations, target, p.eventIds.length);
     await assertNoRunningClash(deps, fx, p.flagKey, content, p.confirmConflicts);
   }
   const metrics = await eventMetrics(deps, p.eventIds);
@@ -427,8 +423,6 @@ export async function createExperiment(deps: Deps, p: CreateExperimentParams): P
       );
     }
     // Ours, e.g. created for this page in another language: add this page to its target.
-    // A flag made before content targets gets the variable, which the site then reads
-    // instead of its old route.
     const current = existing.variable_definitions?.[profile.contentVariable]?.default_value ?? '';
     const next = withPage(current, page);
     if (next !== current) await fx.setStringDefault(existing, profile.contentVariable, next);
@@ -571,7 +565,7 @@ export async function setRunning(
   const {content, link, loaded, fx} = await requireLinked(deps, ref);
   const {summary} = loaded;
   if (running) {
-    assertReady(deps, content, summary.variations.map((v) => v.key), summary.target, summary.metrics.length);
+    assertReady(deps, content, summary.variations.map((v) => v.key), summary.content, summary.metrics.length);
     await assertNoRunningClash(deps, fx, link.flagKey, content, confirmConflicts);
   }
   await fx.setRuleRunning(link.flagKey, link.ruleKey, running);
@@ -580,12 +574,12 @@ export async function setRunning(
 
 /**
  * Points the linked flag at this page by content key: adds the page to the flag's content
- * target. For a flag made before content targets, or one linked from elsewhere.
+ * target. For a flag linked from elsewhere, or one made for another page.
  */
 export async function targetPage(deps: Deps, {content: ref}: ActionParams['targetPage']): Promise<StatusResult> {
   const {content, link, loaded, fx} = await requireLinked(deps, ref);
   const {contentVariable} = deps.profile;
-  if (loaded.summary.targetPerVariation) {
+  if (loaded.summary.contentPerVariation) {
     throw new ActionError(
       'target_per_variation',
       `Flag "${link.flagKey}" sets its target per variation, so it has to be changed in FX (${contentVariable}).`,
@@ -620,11 +614,9 @@ export async function linkExisting(
   if (marker.type !== 'boolean') {
     throw new ActionError('not_cms_flag', `${profile.markerVariable} on "${flagKey}" is a ${marker.type}; the site needs a boolean.`);
   }
-  for (const variable of [profile.contentVariable, profile.routeVariable]) {
-    const def = flag.variable_definitions?.[variable];
-    if (def && def.type !== 'string') {
-      throw new ActionError('not_cms_flag', `${variable} on "${flagKey}" is a ${def.type}; the site needs a string.`);
-    }
+  const contentDef = flag.variable_definitions?.[profile.contentVariable];
+  if (contentDef && contentDef.type !== 'string') {
+    throw new ActionError('not_cms_flag', `${profile.contentVariable} on "${flagKey}" is a ${contentDef.type}; the site needs a string.`);
   }
   const ruleset = await fx.getRuleset(flagKey);
   const abRules = (ruleset.rule_priorities ?? Object.keys(ruleset.rules)).filter(
@@ -643,7 +635,7 @@ export async function linkExisting(
     flagKey,
     ruleKey: chosen,
     environmentKey: fx.environmentKey,
-    content: flag.variable_definitions?.[profile.contentVariable]?.default_value ?? '',
+    content: contentDef?.default_value ?? '',
     displayName: displayName || content.displayName,
     createdAt: new Date().toISOString(),
   });
@@ -785,7 +777,6 @@ export async function deleteVariations(deps: Deps, {content: ref, confirm}: Acti
     Object.keys(loaded.rule.variations ?? {}),
     live?.rules ?? null,
     pageOf(content),
-    pathsOf(content),
     deps.profile,
   );
   const listed = candidates.map((c) => c.name).sort().join(',');

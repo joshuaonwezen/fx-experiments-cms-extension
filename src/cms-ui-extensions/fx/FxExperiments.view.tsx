@@ -1,6 +1,6 @@
 import {Alert, AxiomProvider, Box, Button, Group, Spinner, Text} from '@optiaxiom/react';
 import {register, type ExtensionContext} from '@optimizely/cms-extensibility-sdk';
-import {parseContentTargets, type RuleTarget} from '@shared/target';
+import {parseContentTargets} from '@shared/target';
 import type {CmsFlagOption, ExperimentLink, ExperimentsOverview} from '@shared/types';
 import {useCallback, useEffect, useState} from 'react';
 
@@ -12,12 +12,9 @@ import {SetupForm} from './SetupForm';
 
 const rowKey = (link: ExperimentLink) => `${link.contentKey}:${link.locale}`;
 
-// How the flag finds its page. An old flag still on a route says so, so it can be retargeted
-// from its page's panel.
-function targetText(target: RuleTarget): string {
-  if (parseContentTargets(target.content).length > 0) return 'by content key';
-  return target.route.trim() ? `old route ${target.route}` : 'no page targeted';
-}
+// How the flag finds its page. A flag with no target applies nowhere; it can be pointed at
+// its page from that page's panel.
+const targetText = (content: string) => (parseContentTargets(content).length > 0 ? 'by content key' : 'no page targeted');
 
 function endedText(link: ExperimentLink): string {
   const ended = link.conclusion!;
@@ -220,7 +217,7 @@ function FxExperiments({context}: {context: ExtensionContext}) {
                         <Group alignItems="start" flexDirection="column" gap="4">
                           <Code wrap>{link.flagKey}</Code>
                           <span className="ui-faint ui-small">
-                            {link.environmentKey} · {targetText(rule?.target ?? {content: link.content ?? '', route: link.route ?? ''})}
+                            {link.environmentKey} · {targetText(rule?.content ?? link.content ?? '')}
                           </span>
                         </Group>
                       </td>

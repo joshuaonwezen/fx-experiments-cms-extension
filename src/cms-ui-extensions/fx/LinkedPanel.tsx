@@ -11,7 +11,7 @@ import {
 } from '@optiaxiom/react';
 import {previewUrl} from '@shared/experiment';
 import {blockers, readiness} from '@shared/readiness';
-import {describeTarget, entryPage, reach} from '@shared/target';
+import {appliesTo, describeTarget, entryPage} from '@shared/target';
 import type {ActionParams, StatusResult} from '@shared/types';
 import {useEffect, useState} from 'react';
 
@@ -141,15 +141,14 @@ export function LinkedPanel(props: PanelProps) {
   const cmsStatus = new Map(status.cmsVariations.map((v) => [v.name, v.status]));
   const editing = status.content.currentVariation;
   const page = entryPage(status.content.target);
-  const reached = reach(rule.target, page, status.content.visitorPaths);
+  const targeted = appliesTo(rule.content, page);
   const items = readiness({
     basePublished: status.content.basePublished,
     arms: rule.variations.map((v) => v.key).filter((k) => k !== profile.controlKey && k !== 'off'),
     cmsVariations: status.cmsVariations,
     metricCount: rule.metrics.length,
-    target: rule.target,
+    content: rule.content,
     page,
-    visitorPaths: status.content.visitorPaths,
     running: status.runningExperiments,
     profile,
   });
@@ -177,7 +176,7 @@ export function LinkedPanel(props: PanelProps) {
         </span>
         <span style={{fontSize: 13}}>
           {formatPercent(rule.trafficPercent)} of {audienceNames.length ? audienceNames.join(' or ') : 'all visitors'} on{' '}
-          {reached === 'content' ? 'this page' : reached === 'route' ? <Code wrap>{rule.target.route}</Code> : 'another page'}
+          {targeted ? 'this page' : 'another page'}
         </span>
         {rule.running && status.liveOnSite === false && (
           <span className="ui-muted ui-small">Going live on the site, usually within a minute.</span>
@@ -218,7 +217,7 @@ export function LinkedPanel(props: PanelProps) {
           <ReadinessChecklist
             fixing={busy === 'targetPage'}
             items={items}
-            onFixTarget={!rule.targetPerVariation ? () => void run('targetPage', {content: contentRef}) : undefined}
+            onFixTarget={!rule.contentPerVariation ? () => void run('targetPage', {content: contentRef}) : undefined}
             onlyProblems={rule.running}
           />
         </div>
@@ -385,9 +384,9 @@ export function LinkedPanel(props: PanelProps) {
                 <Text fontSize="sm" fontWeight="600">
                   Page
                 </Text>
-                <Code wrap>{describeTarget(rule.target)}</Code>
+                <Code wrap>{describeTarget(rule.content)}</Code>
                 <Text color="fg.secondary" fontSize="sm">
-                  {rule.targetPerVariation
+                  {rule.contentPerVariation
                     ? `This flag sets ${profile.contentVariable} per variation; change it in FX.`
                     : `The page(s) the test runs on, by content key (the flag's ${profile.contentVariable}).`}
                 </Text>

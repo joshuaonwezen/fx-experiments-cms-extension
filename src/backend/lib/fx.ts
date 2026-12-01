@@ -3,7 +3,6 @@ import {createHash} from 'node:crypto';
 import {FULL_TRAFFIC, FX_APP_BASE} from '../../shared/constants';
 import type {Arm} from '../../shared/experiment';
 import type {SiteProfile} from '../../shared/profile';
-import type {RuleTarget} from '../../shared/target';
 import type {FxEvent, RuleSummary, RunningExperiment} from '../../shared/types';
 import {ApiError, requestJson} from './http';
 import {cachedRead, clearScope} from './readCache';
@@ -453,10 +452,7 @@ export function runningCmsExperiments(
         ruleKey: rule.key,
         ruleName: rule.name || rule.key,
         kind: EXPERIMENT_RULE_TYPES.has(rule.type) ? ('experiment' as const) : ('delivery' as const),
-        target: {
-          content: flag.variable_definitions?.[profile.contentVariable]?.default_value ?? '',
-          route: flag.variable_definitions?.[profile.routeVariable]?.default_value ?? '',
-        },
+        content: flag.variable_definitions?.[profile.contentVariable]?.default_value ?? '',
         variations: [],
         flagUrl: flagUrl(flag.key),
       }));
@@ -487,20 +483,15 @@ function effectiveValue(
   return {value: unique.join(', '), perVariation};
 }
 
-/** The page(s) the site applies `armKeys` on: the content target, and the legacy route. */
-export function effectiveTarget(
+/** The page(s) the site applies `armKeys` on: the content variable across those arms. */
+export function effectiveContent(
   flag: FxFlag,
   variations: FxVariation[],
   armKeys: string[],
   profile: SiteProfile,
-): {target: RuleTarget; perVariation: boolean} {
-  const content = effectiveValue(flag, variations, armKeys, profile.contentVariable);
-  const route = effectiveValue(flag, variations, armKeys, profile.routeVariable);
-  return {
-    target: {content: content.value, route: route.value},
-    // The route counts only where it is still what the site reads.
-    perVariation: content.perVariation || (!content.value && route.perVariation),
-  };
+): {content: string; perVariation: boolean} {
+  const {value, perVariation} = effectiveValue(flag, variations, armKeys, profile.contentVariable);
+  return {content: value, perVariation};
 }
 
 /** The UI-facing view of one rule. */
@@ -523,7 +514,7 @@ export function summarizeRule(
   variations.sort((a, b) =>
     a.key === profile.controlKey ? -1 : b.key === profile.controlKey ? 1 : a.key.localeCompare(b.key),
   );
-  const {target, perVariation} = effectiveTarget(
+  const {content, perVariation} = effectiveContent(
     flag,
     flagVariations,
     variations.map((v) => v.key).filter((k) => k !== 'off'),
@@ -540,8 +531,8 @@ export function summarizeRule(
     variations,
     metrics: (rule.metrics ?? []).map((m) => ({eventId: m.event_id, title: m.display_title ?? String(m.event_id)})),
     audienceIds: audienceIdsOf(rule.audience_conditions),
-    target,
-    targetPerVariation: perVariation,
+    content,
+    contentPerVariation: perVariation,
     resultsUrl: rule.fetch_results_ui_url ?? null,
     experimentId: rule.layer_experiment_id ? String(rule.layer_experiment_id) : null,
     flagUrl,

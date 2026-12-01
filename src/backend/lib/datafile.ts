@@ -1,5 +1,4 @@
 import type {SiteProfile} from '../../shared/profile';
-import type {RuleTarget} from '../../shared/target';
 import type {AudienceOption, RunningExperiment} from '../../shared/types';
 import {ApiError, requestJson} from './http';
 
@@ -64,7 +63,8 @@ export interface LiveCmsRule {
   flagKey: string;
   ruleKey: string;
   kind: 'experiment' | 'delivery';
-  target: RuleTarget;
+  /** The content variable over the served variations: the page(s) the rule applies on. */
+  content: string;
   variations: string[];
 }
 
@@ -81,7 +81,6 @@ export function liveCmsRules(datafile: Datafile, profile: SiteProfile): LiveCmsR
   for (const flag of datafile.featureFlags) {
     const marker = flag.variables.find((v) => v.key === profile.markerVariable);
     const content = flag.variables.find((v) => v.key === profile.contentVariable);
-    const route = flag.variables.find((v) => v.key === profile.routeVariable);
     // The site reads the marker as a boolean; a string "true" never matches.
     if (!marker || marker.type !== 'boolean') continue;
 
@@ -101,7 +100,7 @@ export function liveCmsRules(datafile: Datafile, profile: SiteProfile): LiveCmsR
         flagKey: flag.key,
         ruleKey: rule.key,
         kind,
-        target: {content: union(content), route: union(route)},
+        content: union(content),
         variations: served.map((v) => v.key),
       });
     };

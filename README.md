@@ -13,7 +13,7 @@ Documentation: [walkthrough](https://opti.joshuaonwezen.dev/demo/cms-ui-extensio
   - **a content target**: `cms_content` names the open page by content key, language and site (`key:locale@host`), so the test follows the page to every URL it has and a renamed URL can't drop it;
   - **one FX variation per CMS variation**, plus `control` for the original page;
   - **an A/B rule** with an even split, the traffic %, audiences and metrics. It can start straight away.
-- **Readiness checklist** before starting: the page and every variation in the test are published (Start is refused otherwise), a metric is set, the flag targets this page by content key (an old flag still on a route gets a one-click **Target this page**), nothing else in FX changes the page (other experiments and targeted deliveries), and no variations from another tool are on the page.
+- **Readiness checklist** before starting: the page and every variation in the test are published (Start is refused otherwise), a metric is set, the flag targets this page by content key (a linked flag that doesn't gets a one-click **Target this page**), nothing else in FX changes the page (other experiments and targeted deliveries), and no variations from another tool are on the page.
 - **Once the test is linked:**
   - Start and pause. After starting, the panel checks the site's datafile until the test is live.
   - **Results in the panel:** visitors, conversion rate and lift per variation for the primary metric, with significant lifts marked and a significant winner named. **Full results in FX** links to FX's own results page.
@@ -49,7 +49,7 @@ Using the extension on another CMS instance: [reuse](https://opti.joshuaonwezen.
 The extension works with any site that serves CMS variations by FX decision this way. The full contract, with the content-target syntax and a sample matcher, is in [docs/site-contract.md](docs/site-contract.md).
 
 - **Decide with the SDK key saved in the settings**, for a visitor ID that stays the same across requests.
-- **Apply a decision to CMS content only when** it is enabled, its variation key isn't `off`, its boolean `cms_flag` variable is `true`, and its string `cms_content` variable names the page the request resolves to: comma-separated `key[:locale][@host]` entries. Flags made before content targets carry a `cms_route` instead; a site may keep honouring it for flags with no `cms_content`.
+- **Apply a decision to CMS content only when** it is enabled, its variation key isn't `off`, its boolean `cms_flag` variable is `true`, and its string `cms_content` variable names the page the request resolves to: comma-separated `key[:locale][@host]` entries. A flag without `cms_content` applies nowhere.
 - **The CMS variation name is the FX variation key**, exactly. Fetch the page from Optimizely Graph with the decided key as a variation filter and the original page as fallback.
 - **`control` serves the original page** and must still record an impression, or the baseline counts zero visitors.
 - **Reserved names:** `off`, `on` and `control` as variation names; the flag key `wx` and variation names starting `wx_` (kept for Web Experimentation). If the site puts decisions in the URL as `__v_<flag>--<variation>` path segments, no flag or variation key may contain `--`.

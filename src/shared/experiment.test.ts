@@ -9,7 +9,6 @@ import {
   parseAudienceIds,
   previewUrl,
   removeArms,
-  routeCovers,
   splitTraffic,
   variationNameProblem,
   visitorPaths,
@@ -148,20 +147,6 @@ describe('addArms / removeArms', () => {
       {key: 'control', weight: 6667},
       {key: 'a', weight: 3333},
     ]);
-  });
-});
-
-describe('routeCovers', () => {
-  it('mirrors the site\'s routeMatches()', () => {
-    expect(routeCovers('', '/anything')).toBe(true);
-    expect(routeCovers('/*', '/a/b')).toBe(true);
-    expect(routeCovers('/products/*', '/products')).toBe(true);
-    expect(routeCovers('/products/*', '/products/loans/x')).toBe(true);
-    expect(routeCovers('/products/*', '/productsx')).toBe(false);
-    expect(routeCovers('/savings/', '/savings')).toBe(true);
-    expect(routeCovers('/, /en', '/en/')).toBe(true);
-    // Case-sensitive, like the site.
-    expect(routeCovers('/Savings', '/savings')).toBe(false);
   });
 });
 

@@ -113,7 +113,7 @@ describe.runIf(live && Boolean(content.key) && Boolean(D))('experiment actions (
     expect(status.link?.flagKey).toBe(FLAG);
     expect(status.rule?.running).toBe(false);
     expect(status.rule?.trafficPercent).toBe(50);
-    expect(status.rule?.target).toEqual({content: TARGET, route: ''});
+    expect(status.rule?.content).toBe(TARGET);
     expect(status.rule?.variations.map((v) => [v.key, v.percent])).toEqual([
       ['control', 33.34],
       [A, 33.33],
@@ -152,7 +152,7 @@ describe.runIf(live && Boolean(content.key) && Boolean(D))('experiment actions (
 
     // Already targeted: nothing changes.
     status = await targetPage(deps, {content});
-    expect(status.rule?.target.content).toBe(TARGET);
+    expect(status.rule?.content).toBe(TARGET);
     expect(status.link?.content).toBe(TARGET);
 
     status = await setRunning(deps, {content, running: true});

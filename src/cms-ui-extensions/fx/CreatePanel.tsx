@@ -87,9 +87,8 @@ export function CreatePanel(props: PanelProps) {
     cmsVariations: status.cmsVariations,
     metricCount: eventIds.length,
     // A new flag targets this page by its content key.
-    target: {content: status.content.target, route: ''},
+    content: status.content.target,
     page: entryPage(status.content.target),
-    visitorPaths: status.content.visitorPaths,
     running: status.runningExperiments,
     profile,
   });
