@@ -145,6 +145,8 @@ const ICONS = {
   play: <path d="M5.5 4v8l6.5-4z" />,
   clock: <path d="M8 3a5 5 0 1 0 0 10A5 5 0 0 0 8 3zM8 5.5V8l1.75 1.25" />,
   open: <path d="M9.5 3.5h3v3M12.5 3.5L7.5 8.5M11 9.5v3H3.5V5h3" />,
+  up: <path d="M8 12.5v-9M4.5 7L8 3.5 11.5 7" />,
+  down: <path d="M8 3.5v9M4.5 9L8 12.5 11.5 9" />,
 } as const;
 
 export type IconName = keyof typeof ICONS;

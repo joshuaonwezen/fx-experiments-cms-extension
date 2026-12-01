@@ -1,5 +1,5 @@
 import {FX_KEY_PATTERN, normalizeKey} from '../../shared/experiment';
-import type {ActionName, ActionParams, ContentRef, ShipVia} from '../../shared/types';
+import type {ActionName, ActionParams, ContentRef, DeliveryRow, ShipVia} from '../../shared/types';
 import {ActionError} from './errors';
 
 // Every value below ends up in an FX or CMS URL path, a JSON Patch pointer or the KV
@@ -63,6 +63,16 @@ function percent(raw: unknown, field: string): number {
   const n = Number(raw);
   if (!Number.isFinite(n) || n < 1 || n > 100) invalid(field, 'between 1 and 100.');
   return n;
+}
+
+/** The "audience gets variation" rows of a personalization. */
+function deliveryRows(raw: unknown): DeliveryRow[] {
+  if (!Array.isArray(raw)) invalid('rows', 'expected a list.');
+  if (raw.length > MAX_LIST) invalid('rows', `at most ${MAX_LIST}.`);
+  return raw.map((row, i) => {
+    const r = record(row, `rows[${i}]`);
+    return {variation: fxKey(r.variation, `rows[${i}].variation`), audienceIds: ids(r.audienceIds, `rows[${i}].audienceIds`)};
+  });
 }
 
 export function contentRef(raw: unknown): ContentRef {
@@ -138,7 +148,36 @@ export const PARSERS: Parsers = {
   setAudiences: (p) => ({content: contentRef(p.content), audienceIds: ids(p.audienceIds, 'audienceIds')}),
   setRunning: (p) => ({content: contentRef(p.content), running: bool(p.running), confirmConflicts: bool(p.confirmConflicts)}),
   targetPage: (p) => ({content: contentRef(p.content)}),
-  checkLive: (p) => ({flagKey: fxKey(p.flagKey, 'flagKey'), ruleKey: fxKey(p.ruleKey, 'ruleKey')}),
+  checkLive: (p) => ({flagKey: fxKey(p.flagKey, 'flagKey'), ruleKeys: fxKeys(p.ruleKeys, 'ruleKeys')}),
+  createPersonalization: (p) => ({
+    content: contentRef(p.content),
+    displayName: str(p.displayName, 'displayName', {optional: true}),
+    flagKey: fxKey(p.flagKey, 'flagKey'),
+    flagName: str(p.flagName, 'flagName', {optional: true}),
+    rows: deliveryRows(p.rows),
+    start: bool(p.start),
+    confirmConflicts: bool(p.confirmConflicts),
+  }),
+  addDelivery: (p) => ({
+    content: contentRef(p.content),
+    variation: fxKey(p.variation, 'variation'),
+    audienceIds: ids(p.audienceIds, 'audienceIds'),
+    start: bool(p.start),
+    confirmConflicts: bool(p.confirmConflicts),
+  }),
+  removeDelivery: (p) => ({content: contentRef(p.content), ruleKey: fxKey(p.ruleKey, 'ruleKey')}),
+  setDeliveryRunning: (p) => ({
+    content: contentRef(p.content),
+    ...(p.ruleKey ? {ruleKey: fxKey(p.ruleKey, 'ruleKey')} : {}),
+    running: bool(p.running),
+    confirmConflicts: bool(p.confirmConflicts),
+  }),
+  setDeliveryAudiences: (p) => ({
+    content: contentRef(p.content),
+    ruleKey: fxKey(p.ruleKey, 'ruleKey'),
+    audienceIds: ids(p.audienceIds, 'audienceIds'),
+  }),
+  orderDeliveries: (p) => ({content: contentRef(p.content), ruleKeys: fxKeys(p.ruleKeys, 'ruleKeys')}),
   linkExisting: (p) => ({
     content: contentRef(p.content),
     displayName: str(p.displayName, 'displayName', {optional: true}),

@@ -57,4 +57,26 @@ describe('PARSERS', () => {
     expect(() => PARSERS.saveSetup({apiToken: 'x'.repeat(2049)})).toThrow(/apiToken/);
     expect(() => PARSERS.saveSetup({clientId: 42})).toThrow(/clientId/);
   });
+
+  it('checks every key and id of a personalization', () => {
+    const content = {key: KEY, locale: 'en'};
+    const base = {content, flagKey: 'cms_home', rows: [{variation: 'business', audienceIds: [101], extra: 1}], start: true};
+    expect(PARSERS.createPersonalization(base)).toEqual({
+      content,
+      displayName: '',
+      flagKey: 'cms_home',
+      flagName: '',
+      rows: [{variation: 'business', audienceIds: [101]}],
+      start: true,
+      confirmConflicts: false,
+    });
+    expect(() => PARSERS.createPersonalization({...base, rows: 'business'})).toThrow(/rows/);
+    expect(() => PARSERS.createPersonalization({...base, rows: [{variation: 'a/b', audienceIds: [1]}]})).toThrow(/variation/);
+    expect(() => PARSERS.createPersonalization({...base, rows: [{variation: 'a', audienceIds: ['1']}]})).toThrow(/audienceIds/);
+    expect(() => PARSERS.removeDelivery({content, ruleKey: 'r/enabled'})).toThrow(/ruleKey/);
+    expect(() => PARSERS.orderDeliveries({content, ruleKeys: ['ok', '../x']})).toThrow(/ruleKeys/);
+    // No rule named: every rule of the page.
+    expect(PARSERS.setDeliveryRunning({content, running: true})).toEqual({content, running: true, confirmConflicts: false});
+    expect(PARSERS.checkLive({flagKey: 'cms_home', ruleKeys: ['a', 'b']})).toEqual({flagKey: 'cms_home', ruleKeys: ['a', 'b']});
+  });
 });

@@ -1,6 +1,6 @@
 # What a site needs for the Feature Experimentation extension
 
-The extension creates Feature Experimentation (FX) flags whose variations are CMS variations of a page. It never configures your site. Instead, your site follows one convention, described on this page, and any site that does works with the extension. A walkthrough of a site built this way: [how the site side works](https://opti.joshuaonwezen.dev/demo/feature-experimentation).
+The extension creates Feature Experimentation (FX) flags whose variations are CMS variations of a page, served by an A/B rule (an experiment) or by one targeted delivery per audience (a personalization). It never configures your site. Instead, your site follows one convention, described on this page, and any site that does works with the extension. A walkthrough of a site built this way: [how the site side works](https://opti.joshuaonwezen.dev/demo/feature-experimentation).
 
 The names used below (`cms_flag`, `cms_key`, `control`, `wx`, `wx_`, `--` and the preview path) are the defaults in `DEFAULT_PROFILE` in `src/shared/profile.ts`. If your site uses other names, change that one object and redeploy the app. Installs have no site settings.
 
@@ -17,7 +17,7 @@ The names used below (`cms_flag`, `cms_key`, `control`, `wx`, `wx_`, `--` and th
    ```graphql
    variation: { include: SOME, value: ["<variation-key>"], includeOriginal: true }
    ```
-   Serve the item whose `_metadata.variation` is a decided key, or else the item with no variation. Don't rely on the order Graph returns them in. With `@optimizely/cms-sdk` 3.x, send this query with `stored: false`: a stored query template keeps answering with the first variation it was registered with.
+   Serve the item whose `_metadata.variation` is a decided key, or else the item with no variation. Don't rely on the order Graph returns them in.
 4. **Send the impression where the variation renders.** In the code that renders the page, decide the flag again with impressions on. Do this for `control` as well.
 5. **Cache per decision.** If pages are cached (a CDN, static regeneration), the decision has to be part of the cache key, or one visitor's variation is served to everyone. One way: rewrite the request internally to `<path>/__v_<flag>--<variation>`, one segment per kept decision, sorted, and render from that path.
 
@@ -67,16 +67,24 @@ A flag without `cms_key` should apply nowhere. If an existing flag targets anoth
 - **Track the metrics editors pick** with `trackEvent` and the same event keys as the FX project's events.
 - **One change per page at a time.** The readiness checklist warns when another experiment or a targeted delivery also applies to the page, since visitors could get both.
 
+## Personalizations
+
+A personalization is the same flag (`cms_flag`, `cms_key`) with targeted deliveries instead of an A/B rule: one delivery per CMS variation, named `<flag>_to_<variation>`, serving that variation to everyone in its audiences. FX checks them in rule order, and a visitor who matches none gets `off`, which is the original page.
+
+- **Nothing new is needed from a site that follows the flow above.** `decideAll` and `decide` return a delivery's variation the same way as an A/B rule's, as long as the site doesn't filter decisions by rule type.
+- **The audiences are FX audiences**, so the site has to give the user context what they match on: the attributes the conditions use, or the ODP segments (`fetchQualifiedSegments`) when the project has the ODP integration.
+- **Nothing is measured.** A targeted delivery has no metrics and no results page in FX. To compare variations, run an experiment instead.
+
 ## Ending a test
 
-- **Serve it to everyone from FX** pauses the A/B rule and adds a targeted delivery of the winning variation (`<flag>_winner`) to the same flag. The site must apply delivery decisions the same way as A/B decisions. `decideAll` and `decide` already do, as long as the site doesn't filter decisions by rule type.
+- **Serve it to everyone from FX** pauses the A/B rule and adds a targeted delivery of the winning variation (`<flag>_winner`) to the same flag. The site applies it like any other delivery (see [Personalizations](#personalizations)).
 - **Make it the page in the CMS** publishes a new version of the page with the winning variation's content. Nothing is needed from the site.
 
 ## Previews (optional)
 
 Preview links use `{path}/__v_{flag}--{variation}` on the page's public URL, for example `https://www.example.com/offers/__v_cms_offers--bold_hero`, or `https://www.example.com/__v_cms_offers--bold_hero` for the home page. To support them, the site treats such a segment as a forced decision for that flag and renders that variation.
 
-Validate the segment before serving it: the flag must exist and the variation must belong to one of its running rules. Otherwise anyone can create new cached pages by editing the URL. A site that validates against the live datafile can preview a variation only while the test runs, which is when the panel shows Preview links.
+Validate the segment before serving it: the flag must exist and the variation must belong to one of its running rules. Otherwise anyone can create new cached pages by editing the URL. A site that validates against the live datafile can preview a variation only while its rule runs (the test, or the personalization's delivery), which is when the panel shows Preview links.
 
 A site without such a URL sets `previewPath` to `''` in `DEFAULT_PROFILE`, and the links are hidden.
 

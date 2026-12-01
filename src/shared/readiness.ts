@@ -1,7 +1,7 @@
 import {reservedPrefixOf} from './experiment';
 import type {SiteProfile} from './profile';
 import {appliesTo, type PageIdentity} from './target';
-import type {CmsVariation, RunningExperiment} from './types';
+import type {CmsVariation, LinkKind, RunningExperiment} from './types';
 
 // One list of what has to be true before an experiment starts. The sidebar shows it as a
 // checklist; the backend refuses to start while a blocking item fails, so the two agree.
@@ -15,8 +15,10 @@ export interface ReadinessItem {
 }
 
 export interface ReadinessInput {
+  /** What is about to start. A personalization has no metric to check. Default: experiment. */
+  kind?: LinkKind;
   basePublished: boolean;
-  /** The challenger arms (control excluded). */
+  /** The variations visitors can get: an experiment's challenger arms (control excluded), or the delivered ones. */
   arms: string[];
   cmsVariations: CmsVariation[];
   metricCount: number;
@@ -32,6 +34,8 @@ const quote = (names: string[]) => names.map((n) => `"${n}"`).join(', ');
 
 export function readiness(input: ReadinessInput): ReadinessItem[] {
   const {profile} = input;
+  const personalizing = input.kind === 'personalization';
+  const what = personalizing ? 'personalization' : 'test';
   const status = new Map(input.cmsVariations.map((v) => [v.name, v.status]));
   const missing = input.arms.filter((a) => !status.has(a));
   const unpublished = input.arms.filter((a) => status.has(a) && status.get(a) !== 'published');
@@ -39,14 +43,17 @@ export function readiness(input: ReadinessInput): ReadinessItem[] {
   const clashes = (input.running ?? []).filter((r) => appliesTo(r.content, input.page));
   const reserved = input.cmsVariations.map((v) => v.name).filter((n) => reservedPrefixOf(n, profile));
 
+  const untilThen = personalizing
+    ? `${unpublished.length === 1 ? 'its audience sees' : 'their audiences see'} the original page.`
+    : `visitors in ${unpublished.length === 1 ? 'that group' : 'those groups'} see the original page and aren't counted.`;
   const variationsText =
     missing.length > 0
-      ? `Create ${quote(missing)} in the editor's Variations menu, or remove ${missing.length === 1 ? 'it' : 'them'} from the test.`
+      ? `Create ${quote(missing)} in the editor's Variations menu, or remove ${missing.length === 1 ? 'it' : 'them'} from the ${what}.`
       : unpublished.length > 0
-        ? `Publish ${quote(unpublished)}. Until then, visitors in ${unpublished.length === 1 ? 'that group' : 'those groups'} see the original page and aren't counted.`
-        : 'Every variation in the test is published.';
+        ? `Publish ${quote(unpublished)}. Until then, ${untilThen}`
+        : `Every variation in the ${what} is published.`;
 
-  return [
+  const items: ReadinessItem[] = [
     {
       key: 'base',
       ok: input.basePublished,
@@ -65,8 +72,8 @@ export function readiness(input: ReadinessInput): ReadinessItem[] {
       ok: targeted,
       blocking: false,
       text: targeted
-        ? 'The test targets this page by its content key, on every URL it has.'
-        : "Visitors on this page won't enter the test: its flag doesn't target this page.",
+        ? `The ${what} targets this page by its content key, on every URL it has.`
+        : `Visitors on this page won't ${personalizing ? 'get the personalization' : 'enter the test'}: its flag doesn't target this page.`,
     },
     {
       key: 'clash',
@@ -75,9 +82,9 @@ export function readiness(input: ReadinessInput): ReadinessItem[] {
       text:
         clashes.length === 0
           ? input.running === null
-            ? "Couldn't check FX for other tests on this page."
+            ? `Couldn't check FX for other ${personalizing ? 'rules' : 'tests'} on this page.`
             : 'Nothing else changes this page for visitors.'
-          : `Also changing this page: ${clashes.map((c) => `${c.flagKey} (${c.kind === 'delivery' ? 'personalization' : 'experiment'})`).join(', ')}. Visitors can get both, which muddies the results.`,
+          : `Also changing this page: ${clashes.map((c) => `${c.flagKey} (${c.kind === 'delivery' ? 'personalization' : 'experiment'})`).join(', ')}. ${personalizing ? 'Visitors can get both, but the page shows only one.' : 'Visitors can get both, which muddies the results.'}`,
     },
     {
       key: 'reserved',
@@ -86,9 +93,11 @@ export function readiness(input: ReadinessInput): ReadinessItem[] {
       text:
         reserved.length === 0
           ? 'No variations from other tools on this page.'
-          : `This page also has ${quote(reserved)}, run by another tool. It can take over visitors in the original-page group.`,
+          : `This page also has ${quote(reserved)}, run by another tool. It can take over visitors ${personalizing ? 'who match no audience' : 'in the original-page group'}.`,
     },
   ];
+  // Deliveries measure nothing, so a personalization has no metric to set.
+  return personalizing ? items.filter((i) => i.key !== 'metric') : items;
 }
 
 /** The blocking items that fail, as one sentence each. */

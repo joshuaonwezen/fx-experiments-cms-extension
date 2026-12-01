@@ -3,7 +3,7 @@ meta:
   display_name: Feature Experimentation
   version: 0.0.1-dev.22
   vendor: optimizely
-  summary: Turn a page's CMS variations into a Feature Experimentation A/B test from the editor.
+  summary: Serve a page's CMS variations through Feature Experimentation from the editor, as an A/B test or per audience.
   support_url: https://www.optimizely.com
   contact_email: joshua.onwezen@optimizely.com
   categories:

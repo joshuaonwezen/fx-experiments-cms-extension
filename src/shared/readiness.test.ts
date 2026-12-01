@@ -67,4 +67,11 @@ describe('readiness', () => {
     };
     expect(readiness({...base, running: [elsewhere]}).find((i) => i.key === 'clash')?.ok).toBe(true);
   });
+
+  it('checks a personalization without a metric, in its own words', () => {
+    const items = readiness({...base, kind: 'personalization', metricCount: 0, cmsVariations: [{name: 'business', status: 'draft'}]});
+    expect(items.map((i) => i.key)).toEqual(['base', 'variations', 'target', 'clash', 'reserved']);
+    expect(blockers(items)).toEqual([expect.stringContaining('its audience sees the original page')]);
+    expect(items.find((i) => i.key === 'target')?.text).toContain('personalization targets this page');
+  });
 });

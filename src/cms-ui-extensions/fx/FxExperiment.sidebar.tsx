@@ -9,6 +9,7 @@ import {Frame} from '../common/Frame';
 import {Code} from '../common/ui';
 import {CreatePanel} from './CreatePanel';
 import {LinkedPanel} from './LinkedPanel';
+import {PersonalizationPanel} from './PersonalizationPanel';
 import {SetupForm} from './SetupForm';
 
 function toRef(state: ContentState): ContentRef | null {
@@ -118,13 +119,17 @@ function FxExperiment({context}: {context: ExtensionContext}) {
   // cache it for about a minute); check again until it is there, for up to five minutes.
   // The check reads only the datafile; the full status (FX and CMS API calls, which are
   // rate-limited) is read once, when the test is live.
-  const waitingForSite = Boolean(status?.rule?.running && status.liveOnSite === false);
+  // What should be live: the experiment's rule, or every personalization rule that is on.
+  const runningKeys = status?.rule?.running
+    ? [status.rule.ruleKey]
+    : (status?.personalization?.deliveries.filter((d) => d.running).map((d) => d.ruleKey) ?? []);
+  const waitingForSite = runningKeys.length > 0 && status?.liveOnSite === false;
   const flagKey = status?.link?.flagKey;
-  const ruleKey = status?.link?.ruleKey;
+  const ruleKeys = runningKeys.join(',');
   const polls = useRef(0);
   const [pollTick, setPollTick] = useState(0);
   useEffect(() => {
-    if (!waitingForSite || !flagKey || !ruleKey) {
+    if (!waitingForSite || !flagKey || !ruleKeys) {
       polls.current = 0;
       return undefined;
     }
@@ -132,7 +137,7 @@ function FxExperiment({context}: {context: ExtensionContext}) {
     let cancelled = false;
     const timer = setTimeout(() => {
       polls.current += 1;
-      call(context, 'checkLive', {flagKey, ruleKey}).then(
+      call(context, 'checkLive', {flagKey, ruleKeys: ruleKeys.split(',')}).then(
         ({live}) => {
           if (cancelled) return;
           if (live) onRefresh();
@@ -147,7 +152,7 @@ function FxExperiment({context}: {context: ExtensionContext}) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [waitingForSite, flagKey, ruleKey, pollTick, context, onRefresh]);
+  }, [waitingForSite, flagKey, ruleKeys, pollTick, context, onRefresh]);
 
   const editing = status?.content.currentVariation;
   // Between switching items and the new status arriving, `status` still describes the
@@ -234,7 +239,20 @@ function FxExperiment({context}: {context: ExtensionContext}) {
       )}
 
       {status && current &&
-        (status.link ? (
+        (status.link?.kind === 'personalization' ? (
+          <PersonalizationPanel
+            audiences={audiences}
+            context={context}
+            contentRef={contentRef}
+            createEvent={createEvent}
+            events={events}
+            loadAudiences={loadAudiences}
+            loadEvents={loadEvents}
+            onRefresh={onRefresh}
+            onStatus={setStatus}
+            status={status}
+          />
+        ) : status.link ? (
           <LinkedPanel
             audiences={audiences}
             context={context}

@@ -1,6 +1,9 @@
 # Feature Experimentation
 
-Turn the CMS variations of a page into a Feature Experimentation (FX) A/B test without leaving the editor. Pick the variations, a metric and who takes part, start the test, watch the results in the panel, and end it by serving the winner from FX or publishing it as the page.
+Serve the CMS variations of a page through Feature Experimentation (FX) without leaving the editor, in one of two ways:
+
+- **Run experiment:** an A/B test. Pick the variations, a metric and who takes part, start the test, watch the results in the panel, and end it by serving the winner from FX or publishing it as the page.
+- **Run personalization:** each audience always gets the variation you pick for it. Nothing is measured.
 
 Documentation: [walkthrough](https://opti.joshuaonwezen.dev/demo/cms-ui-extensions#fx-experiments) and [how the site side works](https://opti.joshuaonwezen.dev/demo/feature-experimentation).
 
@@ -8,7 +11,8 @@ Documentation: [walkthrough](https://opti.joshuaonwezen.dev/demo/cms-ui-extensio
 
 ### Feature Experimentation sidebar (per page)
 - Lists the page's CMS variations and shows which one is open.
-- **Create experiment** asks for three things: the variations, the metric, and who takes part (audiences by name, traffic %). It then creates:
+- A page without a link offers **Run experiment** or **Run personalization**. A page has one or the other; unlink to switch.
+- **Run experiment** asks for three things: the variations, the metric, and who takes part (audiences by name, traffic %). It then creates:
   - **the flag**, with the `cms_flag` and `cms_key` variables set as defaults, so a variation added later in FX inherits them. Flag key and name are suggested and sit under *Advanced*;
   - **a content target**: `cms_key` names the open page by content key and language (`key:locale`), so the test follows the page to every URL it has and a renamed URL can't drop it;
   - **one FX variation per CMS variation**, plus `control` for the original page;
@@ -24,10 +28,16 @@ Documentation: [walkthrough](https://opti.joshuaonwezen.dev/demo/cms-ui-extensio
   - **make it the page in the CMS:** publishes a new version of the page with the winner's content. An approval workflow is respected; the step resumes once the version is approved.
 
   Afterwards it can **delete the test's variations** from the CMS (only when an admin has turned that on, after a typed confirmation, and never a variation another live rule still serves) and **archive the flag**.
+- **Run personalization** asks for rows of "these audiences get this variation". It creates the same flag and content target, and **one targeted delivery per row**, serving that variation to everyone in the row's audiences:
+  - FX checks the rows top to bottom and a visitor gets the first one they match. Everyone else gets the original page.
+  - Each variation gets one row, with one or more audiences (a visitor in any of them matches).
+  - Once linked, the panel turns rows on and off (one or all), reorders them, changes a row's audiences, adds and removes rows, and links to a **Preview** of each live row. The same readiness checklist applies, without the metric.
+  - A personalization has no metrics and no results. The audiences are the FX project's audiences.
+  - The rows are read from the flag's ruleset, so a targeted delivery added or changed in FX shows up in the panel.
 - **Link existing flag** adopts a flag from the project's CMS flags. **Unlink** removes the link only; nothing changes in FX.
 
 ### Experiments view
-Every linked experiment on the CMS instance: status (including ended tests and their winner), split, primary metric, start and pause, links to the results and the flag, clean-up of links whose flag is gone, and the CMS flags in FX that no page links to.
+Every linked experiment and personalization on the CMS instance: status (including ended tests and their winner), the split or the personalization's rows, primary metric, start and pause (or turn on and off), links to the results and the flag, clean-up of links whose flag is gone, and the CMS flags in FX that no page links to.
 
 ## Setup
 
@@ -54,8 +64,8 @@ The extension works with any site that serves CMS variations by FX decision this
 - **`control` serves the original page** and must still record an impression, or the baseline counts zero visitors.
 - **Reserved names:** `off`, `on` and `control` as variation names; the flag key `wx` and variation names starting `wx_` (kept for Web Experimentation). If the site puts decisions in the URL as `__v_<flag>--<variation>` path segments, no flag or variation key may contain `--`.
 - **Fire the impression where the variation renders**, and track the metrics with the same event keys as the FX project.
-- **Apply targeted deliveries like A/B rules.** Ending a test from FX serves the winner through a targeted delivery on the same flag.
-- **Optional preview URL:** `{path}/__v_{flag}--{variation}` shows one variation on the live site. The panel shows Preview links only while the test runs.
+- **Apply targeted deliveries like A/B rules.** A personalization is made of targeted deliveries, and ending a test from FX serves the winner through one on the same flag.
+- **Optional preview URL:** `{path}/__v_{flag}--{variation}` shows one variation on the live site. The panel shows Preview links only while the test or the personalization row is live.
 
 A site with different variable or variation names changes `DEFAULT_PROFILE` in `src/shared/profile.ts` and redeploys the app; it is not a setting.
 
@@ -69,6 +79,8 @@ These come from the CMS UI extensions platform (beta, SDK 1.1.0) and the CMS API
 - **The CMS API can't delete a published version.** Ending a test deletes a variation's other versions; a published one the CMS keeps is listed with the reason, and is no longer served.
 - **Extensions get no CMS token.** The app stores its own CMS API client in its settings.
 - **One FX project and environment per install**, the ones the saved SDK key belongs to.
+- **One mode per page.** FX checks a flag's A/B rule before its targeted deliveries, so a running test would take a personalization's visitors first. A page is linked as an experiment or as a personalization, and a personalization won't turn on while an A/B rule runs on its flag.
+- **FX refuses to delete a rule that is on.** Removing a personalization row turns it off first.
 - **The App Directory shows one settings form per app per OCP account**, while each CMS instance has its own install. The setup form in the CMS fills that gap: OCP runs its call under the install of the CMS the editor is in.
 - **Preview links come from the page's public URL**, so the CMS application's host must be the site's address.
 - **The CMS and FX APIs rate-limit.** The CMS token endpoint answered 429 when every call fetched its own token, so one token is shared across the install (secrets store), reads are cached for 20 seconds (`readCache.ts`, cleared by any write), a 429 is retried twice and then reported, and the going-live check polls only the site's datafile.
@@ -90,7 +102,7 @@ yarn validate      # lint + typecheck + unit tests + build + ocp-app-sdk validat
 ocp dev            # sidebar + view in a simulated CMS host, calling the local backend
 ```
 
-The live suites in `tests/live/` call the real FX and CMS APIs in the `production` environment. They create throwaway flags (`cms_ext_smoke_*`, `cms_ext_e2e_*`) that are moved onto a content key no CMS item has before they start, and archive them afterwards, and never publish or delete CMS content. The end-to-end suite reads one page's variations: point the `content` constant at the top of `tests/live/experiments.live.test.ts` at a page with published variations on your instance first.
+The live suites in `tests/live/` call the real FX and CMS APIs in the `production` environment. They create throwaway flags (`cms_ext_smoke_*`, `cms_ext_e2e_*`) that are moved onto a content key no CMS item has before they start, and archive them afterwards, and never publish or delete CMS content. The end-to-end suite reads one page's variations: point the `content` constant at the top of `tests/live/experiments.live.test.ts` at a page with published variations on your instance first. The personalization suite takes its page from `FX_LIVE_CONTENT_KEY` and `FX_LIVE_VARIATIONS` (three published variations; the project needs two audiences) and is skipped without them.
 
 ```bash
 FX_LIVE=1 OPTIMIZELY_FX_API_TOKEN=<fx-token> OPTIMIZELY_FX_PROJECT_ID=<project-id> FX_LIVE_SDK_KEY=<sdk-key> \
@@ -118,6 +130,8 @@ Publishing a new dev version moves existing installs onto it.
 | `src/backend/functions/CmsUiExtension.ts` | Action router, using the `{action, params}` → `{ok, result}` envelope; validates params and logs changes |
 | `src/backend/lib/validate.ts` | One parser per action: allow-lists for every parameter |
 | `src/backend/lib/experiments.ts` | The actions: create, sync/remove variations, metrics, traffic, audiences, target, start/pause, end, delete, archive, link, list |
+| `src/backend/lib/personalization.ts` | The personalization actions: create, add/remove a row, turn on/off, audiences, order |
+| `src/backend/lib/deliveries.ts` | A flag's targeted deliveries as personalization rows: summary, rule keys and names, ordering |
 | `src/backend/lib/readCache.ts` | The 20-second read cache shared by the FX and CMS clients |
 | `src/backend/lib/datafile.ts` | The site's datafile: live CMS rules (with per-variation variables), live check, audiences |
 | `src/backend/lib/fx.ts` | Flags API v1 and v2 events client |

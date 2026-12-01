@@ -29,6 +29,14 @@ import {
 } from '../lib/experiments';
 import {FxClient} from '../lib/fx';
 import {ApiError} from '../lib/http';
+import {
+  addDelivery,
+  createPersonalization,
+  orderDeliveries,
+  removeDelivery,
+  setDeliveryAudiences,
+  setDeliveryRunning,
+} from '../lib/personalization';
 import {loadConfig} from '../lib/settings';
 import {readSetup, saveSetup} from '../lib/setup';
 import {isAction, PARSERS} from '../lib/validate';
@@ -83,6 +91,12 @@ const HANDLERS: Handlers = {
   listExperiments: (deps) => listExperiments(deps),
   forgetLink,
   checkLive,
+  createPersonalization,
+  addDelivery,
+  removeDelivery,
+  setDeliveryRunning,
+  setDeliveryAudiences,
+  orderDeliveries,
 };
 
 // Actions that change FX, the CMS or the link store. Each success is logged: the
@@ -103,6 +117,8 @@ function auditFields(params: Record<string, unknown>) {
     content: content?.key ?? params.contentKey,
     locale: content?.locale ?? params.locale,
     flag: params.flagKey,
+    rule: params.ruleKey,
+    variation: params.variation,
     running: params.running,
     winner: params.winner,
     shipVia: params.shipVia,

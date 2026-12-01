@@ -1,7 +1,7 @@
 import {Alert, AxiomProvider, Box, Button, Group, Spinner, Text} from '@optiaxiom/react';
 import {register, type ExtensionContext} from '@optimizely/cms-extensibility-sdk';
 import {parseContentTargets} from '@shared/target';
-import type {CmsFlagOption, ExperimentLink, ExperimentsOverview} from '@shared/types';
+import type {CmsFlagOption, ExperimentLink, ExperimentRow, ExperimentsOverview} from '@shared/types';
 import {useCallback, useEffect, useState} from 'react';
 
 import {call, errorMessage, isNotConfigured} from '../common/api';
@@ -11,6 +11,9 @@ import {Chip, Code, count, Icon, STYLE, type ChipState, type IconName} from '../
 import {SetupForm} from './SetupForm';
 
 const rowKey = (link: ExperimentLink) => `${link.contentKey}:${link.locale}`;
+
+/** Whether the row serves anything right now: a running test, or a personalization rule that is on. */
+const isOn = (row: ExperimentRow) => Boolean(row.rule?.running || row.personalization?.deliveries.some((d) => d.running));
 
 // How the flag finds its page. A flag with no target applies nowhere; it can be pointed at
 // its page from that page's panel.
@@ -73,12 +76,15 @@ function FxExperiments({context}: {context: ExtensionContext}) {
 
   const setRunning = (link: ExperimentLink, running: boolean) =>
     rowAction(link, () => call(context, 'setRunning', {content: {key: link.contentKey, locale: link.locale}, running}));
+  // Every rule of a personalization at once; one rule at a time is done from the page's panel.
+  const setPersonalizing = (link: ExperimentLink, running: boolean) =>
+    rowAction(link, () => call(context, 'setDeliveryRunning', {content: {key: link.contentKey, locale: link.locale}, running}));
   const forget = (link: ExperimentLink) =>
     rowAction(link, async () => setOverview(await call(context, 'forgetLink', {contentKey: link.contentKey, locale: link.locale})));
 
   const rows = overview?.rows ?? null;
   const otherProject = overview?.otherProject ?? [];
-  const running = rows?.filter((r) => r.rule?.running && !r.link.conclusion).length ?? 0;
+  const running = rows?.filter((r) => isOn(r) && !r.link.conclusion).length ?? 0;
 
   // Links to experiments in another FX project (the SDK key changed since): not this
   // project's experiments, so they're hidden and can be removed in one go.
@@ -98,7 +104,7 @@ function FxExperiments({context}: {context: ExtensionContext}) {
     }
   };
 
-  const paused = rows?.filter((r) => r.rule && !r.rule.running && !r.link.conclusion).length ?? 0;
+  const paused = rows?.filter((r) => (r.rule || r.personalization) && !isOn(r) && !r.link.conclusion).length ?? 0;
   const ended = rows?.filter((r) => r.link.conclusion).length ?? 0;
   const tiles: Array<{label: string; n: number; state: ChipState; icon: IconName}> = [
     {label: 'Linked pages', n: rows?.length ?? 0, state: 'draft', icon: 'arrow'},
@@ -114,10 +120,10 @@ function FxExperiments({context}: {context: ExtensionContext}) {
         <Group alignItems="start" gap="16" justifyContent="space-between">
           <Group flexDirection="column" gap="4">
             <Text fontSize="lg" fontWeight="600">
-              {rows ? `${count(rows.length, 'page')} in an experiment` : 'Experiments'}
+              {rows ? `${count(rows.length, 'page')} with an experiment or personalization` : 'Experiments'}
             </Text>
             <Text color="fg.secondary" fontSize="sm">
-              Pages whose CMS variations are in a Feature Experimentation A/B test
+              Pages whose CMS variations are served by Feature Experimentation, as an A/B test or a personalization
               {overview ? ` · project ${overview.projectId}, ${overview.environmentKey}` : ''}.
             </Text>
           </Group>
@@ -165,15 +171,15 @@ function FxExperiments({context}: {context: ExtensionContext}) {
           <Group gap="8">
             <Spinner size="sm" />
             <Text color="fg.secondary" fontSize="sm">
-              Reading every linked experiment…
+Reading every linked page…
             </Text>
           </Group>
         )}
         {rows && rows.length === 0 && (
           <Alert intent="information">
             <Text fontSize="sm">
-              No experiments yet. Open a page that has variations and use the Feature Experimentation panel in the editor
-              sidebar to create one.
+              Nothing yet. Open a page that has variations and use the Feature Experimentation panel in the editor
+              sidebar to run an experiment or a personalization.
             </Text>
           </Alert>
         )}
@@ -201,13 +207,15 @@ function FxExperiments({context}: {context: ExtensionContext}) {
                     <th>Page</th>
                     <th>Flag and page</th>
                     <th>Status</th>
-                    <th>Split</th>
+                    <th>Split or rules</th>
                     <th>Primary metric</th>
                     <th />
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map(({link, rule, error: rowError}) => (
+                  {rows.map(({link, rule, personalization, error: rowError}) => {
+                    const personalizing = personalization?.deliveries.some((d) => d.running) ?? false;
+                    return (
                     <tr key={rowKey(link)}>
                       <td style={{minWidth: 150}}>
                         <div style={{fontWeight: 500}}>{link.displayName}</div>
@@ -217,7 +225,7 @@ function FxExperiments({context}: {context: ExtensionContext}) {
                         <Group alignItems="start" flexDirection="column" gap="4">
                           <Code wrap>{link.flagKey}</Code>
                           <span className="ui-faint ui-small">
-                            {link.environmentKey} · {targetText(rule?.content ?? link.content ?? '')}
+                            {link.environmentKey} · {targetText(rule?.content ?? personalization?.content ?? link.content ?? '')}
                           </span>
                         </Group>
                       </td>
@@ -229,6 +237,11 @@ function FxExperiments({context}: {context: ExtensionContext}) {
                           </Group>
                         ) : rule ? (
                           <StatusBadge running={rule.running} status={rule.status} />
+                        ) : personalization ? (
+                          <Group alignItems="start" flexDirection="column" gap="4">
+                            <Chip icon={personalizing ? 'play' : 'pause'} label={personalizing ? 'On' : 'Off'} state={personalizing ? 'good' : 'neutral'} />
+                            <span className="ui-muted ui-small">Personalization</span>
+                          </Group>
                         ) : (
                           <Group alignItems="start" flexDirection="column" gap="4">
                             <Chip label="Unavailable" state="bad" />
@@ -250,9 +263,19 @@ function FxExperiments({context}: {context: ExtensionContext}) {
                             )}
                           </Group>
                         )}
+                        {personalization && (
+                          <Group alignItems="start" flexDirection="column" gap="2">
+                            {personalization.deliveries.map((d) => (
+                              <span className="ui-small" key={d.ruleKey}>
+                                {d.name} <span className="ui-faint">{d.running ? 'on' : 'off'}</span>
+                              </span>
+                            ))}
+                            {personalization.deliveries.length === 0 && <span className="ui-faint ui-small">No rules yet</span>}
+                          </Group>
+                        )}
                       </td>
                       <td style={{minWidth: 140}}>
-                        <div>{rule?.metrics[0]?.title ?? '–'}</div>
+                        <div>{personalization ? <span className="ui-faint ui-small">Not measured</span> : (rule?.metrics[0]?.title ?? '–')}</div>
                         {rule && rule.metrics.length > 1 && (
                           <div className="ui-faint ui-small">+{rule.metrics.length - 1} more</div>
                         )}
@@ -268,6 +291,20 @@ function FxExperiments({context}: {context: ExtensionContext}) {
                               {rule.running ? 'Pause' : 'Start'}
                             </Button>
                           )}
+                          {personalization && personalization.deliveries.length > 0 && (
+                            <Button
+                              loading={busyRow === rowKey(link)}
+                              onClick={() => void setPersonalizing(link, !personalizing)}
+                              size="sm"
+                            >
+                              {personalizing ? 'Turn off' : 'Turn on'}
+                            </Button>
+                          )}
+                          {personalization && (
+                            <OpenLink appearance="subtle" size="sm" url={personalization.flagUrl}>
+                              Flag
+                            </OpenLink>
+                          )}
                           {rule?.resultsUrl && (
                             <OpenLink appearance="subtle" size="sm" url={rule.resultsUrl}>
                               Results
@@ -278,7 +315,7 @@ function FxExperiments({context}: {context: ExtensionContext}) {
                               Flag
                             </OpenLink>
                           )}
-                          {!rule && rowError && (
+                          {!rule && !personalization && rowError && (
                             <Button appearance="subtle" loading={busyRow === rowKey(link)} onClick={() => void forget(link)} size="sm">
                               Remove
                             </Button>
@@ -286,7 +323,8 @@ function FxExperiments({context}: {context: ExtensionContext}) {
                         </Group>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

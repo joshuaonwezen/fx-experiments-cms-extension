@@ -89,6 +89,14 @@ interface Page<T> {
 
 type PatchOp = {op: 'add' | 'replace' | 'remove'; path: string; value?: unknown};
 
+/** A targeted delivery to create: one variation for everyone in its audiences. */
+export interface NewDelivery {
+  key: string;
+  name: string;
+  variation: {key: string; name: string};
+  audienceIds: number[];
+}
+
 export class FxClient {
   private readonly cfg: FxConfig;
 
@@ -309,14 +317,39 @@ export class FxClient {
    * environment - a rule inside a disabled ruleset serves nothing.
    */
   public async setRuleRunning(flagKey: string, ruleKey: string, running: boolean): Promise<FxRuleset> {
-    let ruleset = await this.patchRuleset(running ? 'Start rule' : 'Pause rule', flagKey, [
-      {op: 'replace', path: `/rules/${ruleKey}/enabled`, value: running},
-    ]);
+    return this.setRulesRunning(flagKey, [ruleKey], running);
+  }
+
+  /** Starts or pauses several rules in one request (see setRuleRunning). */
+  public async setRulesRunning(flagKey: string, ruleKeys: string[], running: boolean): Promise<FxRuleset> {
+    let ruleset = await this.patchRuleset(
+      running ? 'Start rule' : 'Pause rule',
+      flagKey,
+      ruleKeys.map((key) => ({op: 'replace', path: `/rules/${key}/enabled`, value: running})),
+    );
     if (running && !ruleset.enabled) {
       await this.request('Enable ruleset', `${this.rulesetUrl(flagKey)}/enabled`, {method: 'POST'});
       ruleset = await this.getRuleset(flagKey);
     }
     return ruleset;
+  }
+
+  /** Removes a rule from this environment. Its key can be used again afterwards. */
+  public async removeRule(flagKey: string, ruleKey: string): Promise<FxRuleset> {
+    return this.patchRuleset('Remove rule', flagKey, [{op: 'remove', path: `/rules/${ruleKey}`}]);
+  }
+
+  /** The order FX checks the flag's rules in. A key left out keeps its place after the listed ones. */
+  public async setRulePriorities(flagKey: string, ruleKeys: string[]): Promise<FxRuleset> {
+    return this.patchRuleset('Order rules', flagKey, [{op: 'replace', path: '/rule_priorities', value: ruleKeys}]);
+  }
+
+  /** Changes who a delivery serves, and its name with it (the name says the audience). */
+  public async setDeliveryAudiences(flagKey: string, ruleKey: string, audienceIds: number[], name: string): Promise<FxRuleset> {
+    return this.patchRuleset('Update delivery audiences', flagKey, [
+      {op: 'replace', path: `/rules/${ruleKey}/audience_conditions`, value: audienceConditions(audienceIds)},
+      {op: 'replace', path: `/rules/${ruleKey}/name`, value: name},
+    ]);
   }
 
   /**
@@ -330,20 +363,31 @@ export class FxClient {
     variation: {key: string; name: string},
     audienceIds: number[],
   ): Promise<FxRuleset> {
-    return this.patchRuleset('Add delivery rule', flagKey, [
-      {
-        op: 'add',
-        path: `/rules/${ruleKey}`,
+    return this.addDeliveryRules(flagKey, [{key: ruleKey, name, variation, audienceIds}]);
+  }
+
+  /**
+   * Adds several targeted deliveries in one request, each serving one variation to all of
+   * its audiences. FX appends them to the flag's rule order in the order given, and
+   * creates them disabled.
+   */
+  public async addDeliveryRules(flagKey: string, rules: NewDelivery[]): Promise<FxRuleset> {
+    return this.patchRuleset(
+      'Add delivery rule',
+      flagKey,
+      rules.map(({key, name, variation, audienceIds}) => ({
+        op: 'add' as const,
+        path: `/rules/${key}`,
         value: {
-          key: ruleKey,
+          key,
           name,
           type: 'targeted_delivery',
           percentage_included: FULL_TRAFFIC,
           audience_conditions: audienceConditions(audienceIds),
           variations: {[variation.key]: {key: variation.key, name: variation.name, percentage_included: FULL_TRAFFIC}},
         },
-      },
-    ]);
+      })),
+    );
   }
 
   /** The project's custom events, archived ones excluded. */
@@ -425,7 +469,7 @@ export function metricFor(event: FxEvent): FxMetric {
 }
 
 // Rule types that split visitors to measure something.
-const EXPERIMENT_RULE_TYPES = new Set(['a/b', 'multi_armed_bandit', 'contextual_multi_armed_bandit']);
+export const EXPERIMENT_RULE_TYPES = new Set(['a/b', 'multi_armed_bandit', 'contextual_multi_armed_bandit']);
 const DELIVERY_RULE_TYPES = new Set(['targeted_delivery', 'rollout']);
 
 /**

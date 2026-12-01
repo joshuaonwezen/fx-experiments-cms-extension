@@ -8,12 +8,15 @@ import {
   Field,
   Group,
   Input,
+  SegmentedControl,
+  SegmentedControlItem,
   Switch,
   Text,
 } from '@optiaxiom/react';
 import {experimentKeys, flagKeyProblem, splitTraffic} from '@shared/experiment';
 import {blockers, readiness} from '@shared/readiness';
 import {entryPage} from '@shared/target';
+import type {LinkKind} from '@shared/types';
 import {useEffect, useState} from 'react';
 
 import {AudiencePicker} from '../common/AudiencePicker';
@@ -21,6 +24,7 @@ import {call, errorMessage} from '../common/api';
 import {MetricPicker} from '../common/MetricPicker';
 import {formatPercent} from '../common/StatusBadge';
 import {Code} from '../common/ui';
+import {CreatePersonalization} from './CreatePersonalization';
 import {LinkExistingForm} from './LinkExistingForm';
 import {ReadinessChecklist} from './ReadinessChecklist';
 import type {PanelProps} from './types';
@@ -43,6 +47,7 @@ export function CreatePanel(props: PanelProps) {
   const [error, setError] = useState<string | null>(null);
   const [linking, setLinking] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [mode, setMode] = useState<LinkKind>('experiment');
 
   useEffect(() => {
     void loadEvents();
@@ -75,6 +80,64 @@ export function CreatePanel(props: PanelProps) {
             Link an existing flag instead
           </Button>
         </Group>
+      </Group>
+    );
+  }
+
+  const advanced = (
+    <div className="ui-card" data-folded="">
+    <Disclosure onOpenChange={setAdvancedOpen} open={advancedOpen}>
+      <DisclosureTrigger>
+        <Text fontSize="sm" fontWeight="600">
+          Advanced: flag
+        </Text>
+      </DisclosureTrigger>
+      <DisclosureContent>
+        <Group flexDirection="column" gap="12" pb="8" pl="12" pr="8" pt="4">
+          <Field error={flagError} label="Flag key" required>
+            <Input onChange={(e) => setFlagKey(e.target.value.trim())} value={flagKey} />
+          </Field>
+          <Field label="Flag name">
+            <Input onChange={(e) => setFlagName(e.target.value)} value={flagName} />
+          </Field>
+          <Group flexDirection="column" gap="4">
+            <Text fontSize="sm" fontWeight="600">
+              Page
+            </Text>
+            <Code wrap>{status.content.target}</Code>
+            <Text color="fg.secondary" fontSize="sm">
+              The flag names this page by its content key ({profile.keyVariable}), so it follows the page to
+              every URL it has, and a new URL can&apos;t drop it.
+            </Text>
+          </Group>
+        </Group>
+      </DisclosureContent>
+    </Disclosure>
+    </div>
+  );
+  const modeSwitch = (
+    <SegmentedControl onValueChange={(value: string) => value && setMode(value as LinkKind)} type="single" value={mode}>
+      <SegmentedControlItem value="experiment">Run experiment</SegmentedControlItem>
+      <SegmentedControlItem value="personalization">Run personalization</SegmentedControlItem>
+    </SegmentedControl>
+  );
+  const linkExisting = (
+    <div>
+      <Button appearance="subtle" onClick={() => setLinking(true)} size="sm">
+        Link an existing flag instead
+      </Button>
+    </div>
+  );
+
+  if (mode === 'personalization') {
+    return (
+      <Group flexDirection="column" gap="12">
+        {modeSwitch}
+        <Text color="fg.secondary" fontSize="sm">
+          Show a variation of this page to the audiences you choose, every time. Nothing is measured: to learn which
+          variation does best, run an experiment.
+        </Text>
+        <CreatePersonalization {...props} advanced={advanced} flagError={flagError} flagKey={flagKey} flagName={flagName} />
       </Group>
     );
   }
@@ -128,6 +191,7 @@ export function CreatePanel(props: PanelProps) {
 
   return (
     <Group flexDirection="column" gap="12">
+      {modeSwitch}
       <Text color="fg.secondary" fontSize="sm">
         Test this page&apos;s variations against the original. Visitors are split between them and Feature
         Experimentation measures which one does best.
@@ -186,35 +250,7 @@ export function CreatePanel(props: PanelProps) {
         </Field>
       </div>
 
-      <div className="ui-card" data-folded="">
-      <Disclosure onOpenChange={setAdvancedOpen} open={advancedOpen}>
-        <DisclosureTrigger>
-          <Text fontSize="sm" fontWeight="600">
-            Advanced: flag
-          </Text>
-        </DisclosureTrigger>
-        <DisclosureContent>
-          <Group flexDirection="column" gap="12" pb="8" pl="12" pr="8" pt="4">
-            <Field error={flagError} label="Flag key" required>
-              <Input onChange={(e) => setFlagKey(e.target.value.trim())} value={flagKey} />
-            </Field>
-            <Field label="Flag name">
-              <Input onChange={(e) => setFlagName(e.target.value)} value={flagName} />
-            </Field>
-            <Group flexDirection="column" gap="4">
-              <Text fontSize="sm" fontWeight="600">
-                Page
-              </Text>
-              <Code wrap>{status.content.target}</Code>
-              <Text color="fg.secondary" fontSize="sm">
-                The flag names this page by its content key ({profile.keyVariable}), so the test follows the page
-                to every URL it has, and a new URL can&apos;t drop it.
-              </Text>
-            </Group>
-          </Group>
-        </DisclosureContent>
-      </Disclosure>
-      </div>
+      {advanced}
 
       <div className="ui-card">
         <div className="ui-card-title">
@@ -232,11 +268,7 @@ export function CreatePanel(props: PanelProps) {
         {start && clashing ? 'Create and start anyway' : start ? 'Create and start' : 'Create experiment'}
       </Button>
 
-      <div>
-        <Button appearance="subtle" onClick={() => setLinking(true)} size="sm">
-          Link an existing flag instead
-        </Button>
-      </div>
+      {linkExisting}
     </Group>
   );
 }

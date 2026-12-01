@@ -80,12 +80,18 @@ export interface Conclusion {
   archived?: boolean;
 }
 
+/** What a page's flag does: an A/B test, or one targeted delivery per audience. */
+export type LinkKind = 'experiment' | 'personalization';
+
 export interface ExperimentLink {
   contentKey: string;
   locale: string;
+  /** Absent on links saved before personalization existed: an experiment. */
+  kind?: LinkKind;
   /** The FX project the flag lives in. Links saved before this field existed have none. */
   projectId?: string;
   flagKey: string;
+  /** The A/B rule. '' for a personalization, whose rules are the flag's targeted deliveries. */
   ruleKey: string;
   environmentKey: string;
   /** The content target the flag had when linked; informational, the flag stays the authority. */
@@ -116,6 +122,35 @@ export interface RuleSummary {
   /** FX's experiment id for the rule (layer_experiment_id); null until the rule first starts. */
   experimentId: string | null;
   flagUrl: string;
+}
+
+/** One targeted delivery: an audience, and the CMS variation it always gets. */
+export interface DeliverySummary {
+  ruleKey: string;
+  name: string;
+  /** The CMS variation the rule serves; '' when the rule serves none. */
+  variation: string;
+  audienceIds: number[];
+  running: boolean;
+  /** FX rule status, e.g. draft / running / paused. */
+  status: string;
+}
+
+/**
+ * A page's personalization: its flag's targeted deliveries in the order FX checks them.
+ * A visitor gets the first one whose audience they are in, and the original page otherwise.
+ */
+export interface PersonalizationSummary {
+  flagKey: string;
+  flagName: string;
+  environmentKey: string;
+  flagUrl: string;
+  /** The page(s) the site applies the flag on (its key variable), per-variation overrides included. */
+  content: string;
+  contentPerVariation: boolean;
+  /** A running experiment rule on the same flag. FX checks it first, so its visitors skip the deliveries. */
+  experimentRuleKey: string | null;
+  deliveries: DeliverySummary[];
 }
 
 /**
@@ -170,6 +205,8 @@ export interface StatusResult {
   cmsVariations: CmsVariation[];
   link: ExperimentLink | null;
   rule: RuleSummary | null;
+  /** Set instead of `rule` when the link is a personalization. */
+  personalization: PersonalizationSummary | null;
   /** Set when the link points at a flag/rule FX no longer has. */
   ruleError: string | null;
   diff: VariationDiff;
@@ -209,9 +246,29 @@ export interface CreateExperimentParams {
   confirmConflicts?: boolean;
 }
 
+/** One "audience gets variation" row of a personalization, as the editor enters it. */
+export interface DeliveryRow {
+  variation: string;
+  audienceIds: number[];
+}
+
+export interface CreatePersonalizationParams {
+  content: ContentRef;
+  displayName: string;
+  flagKey: string;
+  flagName: string;
+  /** In priority order: a visitor gets the first row whose audience they are in. */
+  rows: DeliveryRow[];
+  start: boolean;
+  /** Start even when another experiment or delivery also changes this page. */
+  confirmConflicts?: boolean;
+}
+
 export interface ExperimentRow {
   link: ExperimentLink;
   rule: RuleSummary | null;
+  /** Set instead of `rule` for a personalization link. */
+  personalization: PersonalizationSummary | null;
   error: string | null;
 }
 
@@ -275,7 +332,15 @@ export type ActionParams = {
   setAudiences: {content: ContentRef; audienceIds: number[]};
   setRunning: {content: ContentRef; running: boolean; confirmConflicts?: boolean};
   targetPage: {content: ContentRef};
-  checkLive: {flagKey: string; ruleKey: string};
+  checkLive: {flagKey: string; ruleKeys: string[]};
+  createPersonalization: CreatePersonalizationParams;
+  addDelivery: {content: ContentRef; variation: string; audienceIds: number[]; start: boolean; confirmConflicts?: boolean};
+  removeDelivery: {content: ContentRef; ruleKey: string};
+  /** No ruleKey: every delivery of the page. */
+  setDeliveryRunning: {content: ContentRef; ruleKey?: string; running: boolean; confirmConflicts?: boolean};
+  setDeliveryAudiences: {content: ContentRef; ruleKey: string; audienceIds: number[]};
+  /** Every delivery of the page, in the new priority order. */
+  orderDeliveries: {content: ContentRef; ruleKeys: string[]};
   linkExisting: {content: ContentRef; displayName: string; flagKey: string; ruleKey?: string};
   unlink: {content: ContentRef; confirmRunning?: boolean};
   endExperiment: {content: ContentRef; winner: string | null; shipVia: ShipVia | null};
@@ -304,6 +369,12 @@ export type ActionResults = {
   targetPage: StatusResult;
   /** Null when there's no SDK key to check the site's datafile with. */
   checkLive: {live: boolean | null};
+  createPersonalization: StatusResult;
+  addDelivery: StatusResult;
+  removeDelivery: StatusResult;
+  setDeliveryRunning: StatusResult;
+  setDeliveryAudiences: StatusResult;
+  orderDeliveries: StatusResult;
   linkExisting: StatusResult;
   unlink: StatusResult;
   endExperiment: StatusResult;

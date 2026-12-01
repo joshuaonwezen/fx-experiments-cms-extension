@@ -26,6 +26,7 @@ import type {
   ExperimentLink,
   ExperimentRow,
   ExperimentsOverview,
+  PersonalizationSummary,
   ResultsAnswer,
   RuleSummary,
   RunningExperiment,
@@ -34,6 +35,7 @@ import type {
 } from '../../shared/types';
 import {CmsClient, CmsVersion, summarizeVersions} from './cms';
 import {datafileAudiences, fetchDatafile, isRuleLive, liveCmsRules, toRunningExperiments, type Datafile} from './datafile';
+import {loadPersonalization} from './deliveries';
 import {ActionError} from './errors';
 import {armsOf, FxClient, FxFlag, FxRule, FxRuleset, metricFor, runningCmsExperiments, summarizeRule} from './fx';
 import {ApiError} from './http';
@@ -57,7 +59,7 @@ export interface Deps {
   allowDelete: boolean;
 }
 
-interface ResolvedContent {
+export interface ResolvedContent {
   key: string;
   locale: string;
   /** The language the item was created in; its URLs get both the bare and the prefixed form. */
@@ -95,7 +97,7 @@ export async function listVersionsOrExplain(cms: CmsClient, key: string, locale:
   }
 }
 
-async function resolveContent({cms}: Deps, ref: ContentRef): Promise<ResolvedContent> {
+export async function resolveContent({cms}: Deps, ref: ContentRef): Promise<ResolvedContent> {
   // Already normalized when the request came through the router; direct callers (tests) may pass dashes.
   const key = normalizeKey(ref.key);
   // The editor normally reports the locale, so both reads can run at once.
@@ -232,6 +234,8 @@ export function deleteCandidates(
     .filter((c) => c.versions.length > 0);
 }
 
+export const isPersonalization = (link: ExperimentLink) => link.kind === 'personalization';
+
 /** Whether a link belongs to `projectId`; 'unknown' for links saved before links recorded it. */
 export function linkProject(link: ExperimentLink, projectId: string): 'own' | 'foreign' | 'unknown' {
   if (!link.projectId) return 'unknown';
@@ -244,7 +248,7 @@ export function linkProject(link: ExperimentLink, projectId: string): 'own' | 'f
  * project is a different flag. A link saved before links recorded their project belongs
  * here when its flag and rule exist here; it is then stamped with the project.
  */
-async function currentLink(
+export async function currentLink(
   deps: Deps,
   key: string,
   locale: string,
@@ -254,6 +258,7 @@ async function currentLink(
   const owner = linkProject(link, deps.fx.projectId);
   if (owner === 'own') return {link, other: null};
   if (owner === 'foreign') return {link: null, other: link};
+  // Only links from before links recorded their project get here; all of those are experiments.
   try {
     await loadRule(deps, link);
   } catch (error) {
@@ -277,10 +282,12 @@ export async function getStatus(deps: Deps, ref: ContentRef): Promise<StatusResu
   });
 
   let rule: RuleSummary | null = null;
+  let personalization: PersonalizationSummary | null = null;
   let ruleError: string | null = null;
   if (link && !link.conclusion?.archived) {
     try {
-      rule = (await loadRule(deps, link)).summary;
+      if (isPersonalization(link)) personalization = (await loadPersonalization(deps.fx, profile, link)).summary;
+      else rule = (await loadRule(deps, link)).summary;
     } catch (error) {
       if (!(error instanceof ActionError)) throw error;
       ruleError = error.message;
@@ -290,7 +297,13 @@ export async function getStatus(deps: Deps, ref: ContentRef): Promise<StatusResu
   const live = await livePromise;
   const page = pageIdentity(content.key, content.locale);
   const paths = visitorPaths(content.publicUrl, content.locale, content.primaryLocale);
-  const armKeys = rule ? rule.variations.map((v) => v.key) : [];
+  // The variations visitors can get: an experiment's arms, or the ones the deliveries serve.
+  const armKeys = rule
+    ? rule.variations.map((v) => v.key)
+    : (personalization?.deliveries.map((d) => d.variation).filter(Boolean) ?? []);
+  // Every delivery that is on has to be in the site's datafile before the page is live.
+  const liveKeys = personalization ? personalization.deliveries.filter((d) => d.running).map((d) => d.ruleKey) : link ? [link.ruleKey] : [];
+  const datafile = live?.datafile;
   return {
     content: {
       key: content.key,
@@ -305,12 +318,14 @@ export async function getStatus(deps: Deps, ref: ContentRef): Promise<StatusResu
     cmsVariations: content.variations,
     link,
     rule,
+    personalization,
     ruleError,
     diff: diffVariations(content.variations, armKeys, profile),
     // Rules inside one flag don't compete: FX gives a visitor one rule per flag.
     runningExperiments: live ? live.rules.filter((r) => r.flagKey !== link?.flagKey) : null,
-    liveOnSite: link && live?.datafile ? isRuleLive(live.datafile, link.flagKey, link.ruleKey) : null,
-    deleteCandidates: link ? deleteCandidates(content, link, armKeys, live?.rules ?? null, page, profile) : [],
+    liveOnSite: link && datafile ? liveKeys.every((ruleKey) => isRuleLive(datafile, link.flagKey, ruleKey)) : null,
+    deleteCandidates:
+      link && !isPersonalization(link) ? deleteCandidates(content, link, armKeys, live?.rules ?? null, page, profile) : [],
     otherProjectLink: other ? {flagKey: other.flagKey, displayName: other.displayName} : null,
     settings: {
       projectId: deps.fx.projectId,
@@ -337,13 +352,13 @@ function assertReady(deps: Deps, content: ResolvedContent, arms: string[], targe
   if (problems.length > 0) throw new ActionError('not_ready', `Not ready to start. ${problems.join(' ')}`);
 }
 
-const pageOf = (content: ResolvedContent): PageIdentity => pageIdentity(content.key, content.locale);
+export const pageOf = (content: ResolvedContent): PageIdentity => pageIdentity(content.key, content.locale);
 
 /**
  * Refuses to start `flagKey` on this page while another CMS experiment or delivery also
  * reaches it, unless the editor confirmed.
  */
-async function assertNoRunningClash(deps: Deps, fx: FxClient, flagKey: string, content: ResolvedContent, confirmed?: boolean) {
+export async function assertNoRunningClash(deps: Deps, fx: FxClient, flagKey: string, content: ResolvedContent, confirmed?: boolean) {
   if (confirmed) return;
   const {rules} = await liveState(deps, fx);
   const page = pageOf(content);
@@ -361,6 +376,28 @@ async function assertNoRunningClash(deps: Deps, fx: FxClient, flagKey: string, c
 
 function flagDescription(contentKey: string, locale: string): string {
   return `Created by the Feature Experimentation CMS extension for content ${contentKey} (${locale}).`;
+}
+
+/**
+ * The flag for this page: created with the marker and the page's content key as variable
+ * defaults, or reused when it is already ours (made for this page, e.g. in another
+ * language), in which case this page is added to its target.
+ */
+export async function ensureFlag(deps: Deps, content: ResolvedContent, flagKey: string, flagName: string): Promise<void> {
+  const {fx, profile} = deps;
+  const page = pageOf(content);
+  const existing = await fx.getFlag(flagKey);
+  if (!existing) {
+    await fx.createFlag(flagKey, flagName || flagKey, flagDescription(content.key, content.locale), pageEntry(page), profile);
+    return;
+  }
+  const ours = existing.description?.includes(content.key) && existing.variable_definitions?.[profile.markerVariable];
+  if (!ours || existing.archived) {
+    throw new ActionError('flag_exists', `Flag "${flagKey}" already exists in FX. Pick another key, or use "Link an existing flag".`);
+  }
+  const current = existing.variable_definitions?.[profile.keyVariable]?.default_value ?? '';
+  const next = withPage(current, page);
+  if (next !== current) await fx.setStringDefault(existing, profile.keyVariable, next);
 }
 
 async function eventMetrics({fx}: Deps, eventIds: number[]) {
@@ -393,7 +430,7 @@ export async function createExperiment(deps: Deps, p: CreateExperimentParams): P
   const content = await resolveContent(deps, p.content);
   // A link to another FX project doesn't block: the new link replaces it.
   if ((await currentLink(deps, content.key, content.locale)).link) {
-    throw new ActionError('already_linked', 'This page already has an experiment. Unlink it first.');
+    throw new ActionError('already_linked', 'This page already has an experiment or personalization. Unlink it first.');
   }
   const cmsNames = new Set(content.variations.map((v) => v.name));
   for (const name of p.variations) {
@@ -413,22 +450,7 @@ export async function createExperiment(deps: Deps, p: CreateExperimentParams): P
 
   // Each step checks before it creates, so a retry after a partial failure (timeout,
   // 429, validation error halfway) picks up where the last attempt stopped.
-  const existing = await fx.getFlag(p.flagKey);
-  if (existing) {
-    const ours = existing.description?.includes(content.key) && existing.variable_definitions?.[profile.markerVariable];
-    if (!ours || existing.archived) {
-      throw new ActionError(
-        'flag_exists',
-        `Flag "${p.flagKey}" already exists in FX. Pick another key, or use "Link an existing flag".`,
-      );
-    }
-    // Ours, e.g. created for this page in another language: add this page to its target.
-    const current = existing.variable_definitions?.[profile.keyVariable]?.default_value ?? '';
-    const next = withPage(current, page);
-    if (next !== current) await fx.setStringDefault(existing, profile.keyVariable, next);
-  } else {
-    await fx.createFlag(p.flagKey, p.flagName || p.flagKey, flagDescription(content.key, content.locale), target, profile);
-  }
+  await ensureFlag(deps, content, p.flagKey, p.flagName);
 
   const keys = experimentKeys(p.variations, profile.controlKey);
   const nameOf = (k: string) => (k === profile.controlKey ? CONTROL_NAME : k);
@@ -479,6 +501,7 @@ async function requireLinked(deps: Deps, ref: ContentRef, {ended = false} = {}):
   const content = await resolveContent(deps, ref);
   const {link} = await currentLink(deps, content.key, content.locale);
   if (!link) throw new ActionError('not_linked', 'This page has no experiment yet.');
+  if (isPersonalization(link)) throw new ActionError('not_experiment', 'This page runs a personalization, not an experiment.');
   if (link.conclusion && !ended) {
     throw new ActionError('ended', 'This experiment has ended. Unlink it to start a new one on this page.');
   }
@@ -577,17 +600,22 @@ export async function setRunning(
  * target. For a flag linked from elsewhere, or one made for another page.
  */
 export async function targetPage(deps: Deps, {content: ref}: ActionParams['targetPage']): Promise<StatusResult> {
-  const {content, link, loaded, fx} = await requireLinked(deps, ref);
+  const content = await resolveContent(deps, ref);
+  const {link} = await currentLink(deps, content.key, content.locale);
+  if (!link) throw new ActionError('not_linked', 'This page has no experiment or personalization yet.');
+  if (link.conclusion) throw new ActionError('ended', 'This experiment has ended.');
+  // Either kind: what matters is the flag and whether an arm overrides its target.
+  const {flag, summary} = isPersonalization(link) ? await loadPersonalization(deps.fx, deps.profile, link) : await loadRule(deps, link);
   const {keyVariable} = deps.profile;
-  if (loaded.summary.contentPerVariation) {
+  if (summary.contentPerVariation) {
     throw new ActionError(
       'target_per_variation',
       `Flag "${link.flagKey}" sets its target per variation, so it has to be changed in FX (${keyVariable}).`,
     );
   }
-  const current = loaded.flag.variable_definitions?.[keyVariable]?.default_value ?? '';
+  const current = flag.variable_definitions?.[keyVariable]?.default_value ?? '';
   const next = withPage(current, pageOf(content));
-  if (next !== current) await fx.setStringDefault(loaded.flag, keyVariable, next);
+  if (next !== current) await deps.fx.forEnvironment(link.environmentKey).setStringDefault(flag, keyVariable, next);
   await saveLink({...link, content: next});
   return getStatus(deps, ref);
 }
@@ -600,7 +628,7 @@ export async function linkExisting(
   const content = await resolveContent(deps, ref);
   // A link to another FX project doesn't block: the new link replaces it.
   if ((await currentLink(deps, content.key, content.locale)).link) {
-    throw new ActionError('already_linked', 'This page already has an experiment. Unlink it first.');
+    throw new ActionError('already_linked', 'This page already has an experiment or personalization. Unlink it first.');
   }
   const flag = await fx.getFlag(flagKey);
   if (!flag || flag.archived) throw new ActionError('flag_missing', `No active flag "${flagKey}" in FX.`);
@@ -647,14 +675,17 @@ export async function unlink(deps: Deps, {content, confirmRunning}: ActionParams
   const locale = content.locale || (await deps.cms.primaryLocale(key));
   const link = await getLink(key, locale);
   if (link && !link.conclusion && !confirmRunning) {
-    const running = await loadRule(deps, link).then(
-      (l) => l.summary.running,
-      () => false,
-    );
+    const personalizing = isPersonalization(link);
+    const running = await (personalizing
+      ? loadPersonalization(deps.fx, deps.profile, link).then((l) => l.summary.deliveries.some((d) => d.running))
+      : loadRule(deps, link).then((l) => l.summary.running)
+    ).catch(() => false);
     if (running) {
       throw new ActionError(
         'confirm_running',
-        'The experiment is still running. Unlinking hides it here but visitors keep getting it. Pause it first, or unlink anyway.',
+        personalizing
+          ? 'The personalization is still on. Unlinking hides it here but visitors keep getting it. Turn it off first, or unlink anyway.'
+          : 'The experiment is still running. Unlinking hides it here but visitors keep getting it. Pause it first, or unlink anyway.',
       );
     }
   }
@@ -834,6 +865,7 @@ export async function getResults(deps: Deps, ref: ContentRef): Promise<ResultsAn
   const content = await resolveContent(deps, ref);
   const {link} = await currentLink(deps, content.key, content.locale);
   if (!link) throw new ActionError('not_linked', 'This page has no experiment yet.');
+  if (isPersonalization(link)) throw new ActionError('not_experiment', 'A personalization measures nothing, so it has no results.');
   const {rule, summary} = await loadRule(deps, link);
   if (!summary.experimentId) return {results: null, note: 'Results start once the experiment has started.'};
   const keyByName = new Map(Object.values(rule.variations ?? {}).map((v) => [v.name, v.key]));
@@ -850,12 +882,14 @@ export async function getResults(deps: Deps, ref: ContentRef): Promise<ResultsAn
 }
 
 /**
- * Whether the site's datafile serves the rule yet. The panel polls this while a test goes
- * live: the datafile comes from FX's CDN, so it costs no FX or CMS API calls.
+ * Whether the site's datafile serves the rules yet (an experiment's one rule, or every
+ * delivery that is on). The panel polls this while they go live: the datafile comes from
+ * FX's CDN, so it costs no FX or CMS API calls.
  */
-export async function checkLive({fx}: Deps, {flagKey, ruleKey}: ActionParams['checkLive']): Promise<{live: boolean | null}> {
+export async function checkLive({fx}: Deps, {flagKey, ruleKeys}: ActionParams['checkLive']): Promise<{live: boolean | null}> {
   if (!fx.sdkKey) return {live: null};
-  return {live: isRuleLive(await fetchDatafile(fx.sdkKey, {fresh: true}), flagKey, ruleKey)};
+  const datafile = await fetchDatafile(fx.sdkKey, {fresh: true});
+  return {live: ruleKeys.every((ruleKey) => isRuleLive(datafile, flagKey, ruleKey))};
 }
 
 export async function listAudiences({fx}: Deps): Promise<AudienceOption[]> {
@@ -895,13 +929,18 @@ export async function listExperiments(deps: Deps): Promise<ExperimentsOverview> 
           return;
         }
         if (link.conclusion?.archived && owner === 'own') {
-          rows.push({link, rule: null, error: null});
+          rows.push({link, rule: null, personalization: null, error: null});
           return;
         }
         try {
+          if (isPersonalization(link)) {
+            const personalization = (await loadPersonalization(deps.fx, deps.profile, link)).summary;
+            rows.push({link, rule: null, personalization, error: null});
+            return;
+          }
           const rule = (await loadRule(deps, link)).summary;
           if (owner === 'unknown') await saveLink({...link, projectId: deps.fx.projectId});
-          rows.push({link, rule, error: null});
+          rows.push({link, rule, personalization: null, error: null});
         } catch (error) {
           // A pre-project link whose flag or rule isn't in this project belongs to another one.
           if (owner === 'unknown' && error instanceof ActionError && ['flag_missing', 'rule_missing'].includes(error.code)) {
@@ -909,7 +948,7 @@ export async function listExperiments(deps: Deps): Promise<ExperimentsOverview> 
             return;
           }
           const message = error instanceof ActionError || error instanceof ApiError ? error.message : 'FX lookup failed.';
-          rows.push({link, rule: null, error: message});
+          rows.push({link, rule: null, personalization: null, error: message});
         }
       }),
     );
