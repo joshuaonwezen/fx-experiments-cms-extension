@@ -1,7 +1,7 @@
 meta:
   app_id: fx_cms_experiments
   display_name: Feature Experimentation
-  version: 0.0.1-dev.23
+  version: 0.0.1-dev.24
   vendor: optimizely
   summary: Serve a page's CMS variations through Feature Experimentation from the editor, as an A/B test or per audience.
   support_url: https://www.optimizely.com
