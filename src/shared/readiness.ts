@@ -14,6 +14,9 @@ export interface ReadinessItem {
   text: string;
 }
 
+/** A test without a metric: FX refuses the A/B rule ("must have at least one metric"). */
+export const NO_METRIC = 'Pick at least one metric: Feature Experimentation needs one to run a test.';
+
 export interface ReadinessInput {
   /** What is about to start. A personalization has no metric to check. Default: experiment. */
   kind?: LinkKind;
@@ -64,8 +67,9 @@ export function readiness(input: ReadinessInput): ReadinessItem[] {
     {
       key: 'metric',
       ok: input.metricCount > 0,
-      blocking: false,
-      text: input.metricCount > 0 ? 'A metric is set.' : 'Pick a metric, or the results page will have nothing to show.',
+      // FX refuses an A/B rule without one.
+      blocking: true,
+      text: input.metricCount > 0 ? 'A metric is set.' : NO_METRIC,
     },
     {
       key: 'target',

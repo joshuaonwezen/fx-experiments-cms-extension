@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 
 import {DEFAULT_PROFILE as P} from './profile';
-import {blockers, readiness} from './readiness';
+import {blockers, NO_METRIC, readiness} from './readiness';
 
 const PAGE = {key: 'ff5371722ce34ab59d1de6595be4334e', locale: 'en'};
 
@@ -30,8 +30,8 @@ describe('readiness', () => {
       content: 'ff5371722ce34ab59d1de6595be4334e:nl',
       running: null,
     });
-    expect(blockers(items)).toEqual(['Publish the original page first.', expect.stringContaining('Publish "business"')]);
-    expect(items.filter((i) => !i.ok && !i.blocking).map((i) => i.key)).toEqual(['metric', 'target', 'clash', 'reserved']);
+    expect(blockers(items)).toEqual(['Publish the original page first.', expect.stringContaining('Publish "business"'), NO_METRIC]);
+    expect(items.filter((i) => !i.ok && !i.blocking).map((i) => i.key)).toEqual(['target', 'clash', 'reserved']);
     expect(items.find((i) => i.key === 'target')?.text).toContain("doesn't target this page");
   });
 

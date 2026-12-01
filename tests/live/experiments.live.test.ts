@@ -128,16 +128,20 @@ describe.runIf(live && Boolean(content.key) && Boolean(D))('experiment actions (
     await expect(
       createExperiment(deps, {
         content, displayName: 'x', flagKey: FLAG, flagName: 'x',
-        variations: [A], eventIds: [], audienceIds: [], trafficPercent: 100, start: false,
+        variations: [A], eventIds: [e1.id], audienceIds: [], trafficPercent: 100, start: false,
       }),
     ).rejects.toMatchObject({code: 'already_linked'});
 
     status = await syncVariations(deps, {content, confirmRunning: false});
     // control plus every valid CMS variation on the page.
     expect(status.rule!.variations.length).toBeGreaterThanOrEqual(5);
-    const armsAfterSync = status.rule!.variations.length;
     expect(status.rule?.variations.reduce((s, v) => s + v.percent, 0)).toBeCloseTo(100);
     expect(status.diff.missingInFx).toEqual([]);
+    // A draft variation someone left on the page would block the start below.
+    if (status.diff.unpublished.length > 0) {
+      status = await removeVariations(deps, {content, variations: status.diff.unpublished, confirmRunning: false});
+    }
+    const armsAfterSync = status.rule!.variations.length;
 
     status = await removeVariations(deps, {content, variations: [C], confirmRunning: false});
     expect(status.rule?.variations.map((v) => v.key)).not.toContain(C);
@@ -148,6 +152,8 @@ describe.runIf(live && Boolean(content.key) && Boolean(D))('experiment actions (
     status = await setAudiences(deps, {content, audienceIds: []});
     expect(status.rule?.audienceIds).toEqual([]);
 
+    // FX refuses an A/B rule without a metric, so the action does too.
+    await expect(setMetrics(deps, {content, eventIds: []})).rejects.toMatchObject({code: 'no_metric'});
     status = await setMetrics(deps, {content, eventIds: [e3.id]});
     expect(status.rule?.metrics.map((m) => m.eventId)).toEqual([e3.id]);
 
@@ -161,7 +167,8 @@ describe.runIf(live && Boolean(content.key) && Boolean(D))('experiment actions (
     status = await getStatus(deps, content);
     expect(status.rule?.content).toBe(SCRATCH);
 
-    status = await setRunning(deps, {content, running: true});
+    // Confirmed, because other live rules may reach the real page (the demo's homepage personas).
+    status = await setRunning(deps, {content, running: true, confirmConflicts: true});
     expect(status.rule?.running).toBe(true);
     expect(status.rule?.experimentId).toMatch(/^\d+$/);
     // A fresh experiment has no visitors: either an empty table or a note, never an error.

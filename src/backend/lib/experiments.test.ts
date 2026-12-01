@@ -3,7 +3,16 @@ import {describe, expect, it} from 'vitest';
 import {DEFAULT_PROFILE as P} from '../../shared/profile';
 import {CmsClient, CmsItem, CmsVersion, summarizeVersions} from './cms';
 import {Datafile, datafileAudiences, isRuleLive, liveCmsRules} from './datafile';
-import {deleteCandidates, diffVariations, linkProject, listVersionsOrExplain, promoteVariation} from './experiments';
+import {
+  createExperiment,
+  deleteCandidates,
+  diffVariations,
+  linkProject,
+  listVersionsOrExplain,
+  promoteVariation,
+  setMetrics,
+  type Deps,
+} from './experiments';
 import {audienceIdsOf, effectiveContent, FxFlagListItem, runningCmsExperiments} from './fx';
 import {ApiError} from './http';
 
@@ -383,6 +392,33 @@ describe('promoteVariation', () => {
   it('refuses when the winner was never published', async () => {
     const content = {key: 'k', locale: 'en', versions: [{key: 'k', version: '6', locale: 'en', status: 'published'}]};
     await expect(promoteVariation({} as CmsClient, content, 'business')).rejects.toMatchObject({code: 'not_ready'});
+  });
+});
+
+describe('a test needs a metric', () => {
+  // FX answers "Experiment rule must have at least one metric" (2026-12-01). Refused before
+  // any FX or CMS call, so nothing is half-created: these deps have no clients to call.
+  const deps = {profile: P} as Deps;
+  const content = {key: '0f8e2d6c4b1a49e7a3c5d7f9b2e4c6a8', locale: 'en', publicUrl: 'https://www.example.com/en/'};
+
+  it('refuses to create a test without one', async () => {
+    await expect(
+      createExperiment(deps, {
+        content,
+        displayName: 'Offers',
+        flagKey: 'cms_offers',
+        flagName: 'Offers',
+        variations: ['bold_hero'],
+        eventIds: [],
+        audienceIds: [],
+        trafficPercent: 100,
+        start: false,
+      }),
+    ).rejects.toMatchObject({code: 'no_metric'});
+  });
+
+  it("refuses to clear a test's metrics", async () => {
+    await expect(setMetrics(deps, {content, eventIds: []})).rejects.toMatchObject({code: 'no_metric'});
   });
 });
 

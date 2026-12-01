@@ -371,6 +371,7 @@ export function LinkedPanel(props: PanelProps) {
                 <MetricPicker events={events} onChange={setMetricIds} onCreateEvent={createEvent} selected={metricIds} />
                 {metricsDirty && (
                   <Button
+                    disabled={metricIds.length === 0}
                     loading={busy === 'setMetrics'}
                     onClick={() => void run('setMetrics', {content: contentRef, eventIds: metricIds})}
                     size="sm"
@@ -378,6 +379,7 @@ export function LinkedPanel(props: PanelProps) {
                     Save metrics
                   </Button>
                 )}
+                {metricIds.length === 0 && <span className="ui-faint ui-small">A test needs at least one metric.</span>}
               </Group>
 
               <Group flexDirection="column" gap="4">

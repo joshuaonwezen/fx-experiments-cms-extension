@@ -157,7 +157,9 @@ export function CreatePanel(props: PanelProps) {
   });
   const blocked = blockers(items);
   const clashing = items.some((i) => i.key === 'clash' && !i.ok && status.runningExperiments !== null);
-  const canSubmit = !flagError && !trafficError && chosen.length > 0 && !busy && !(start && blocked.length);
+  // Needed to create the test at all, started or not.
+  const missing = chosen.length === 0 ? 'Pick at least one variation to test.' : eventIds.length === 0 ? 'Pick at least one metric.' : null;
+  const canSubmit = !flagError && !trafficError && !missing && !busy && !(start && blocked.length);
   const arms = splitTraffic(experimentKeys(chosen, profile.controlKey));
 
   const toggle = (name: string) =>
@@ -236,6 +238,7 @@ export function CreatePanel(props: PanelProps) {
       <div className="ui-card">
         <div className="ui-card-title">
           <span>2. Metrics</span>
+          <span className="ui-faint ui-small">at least one</span>
         </div>
         <MetricPicker events={events} onChange={setEventIds} onCreateEvent={createEvent} selected={eventIds} />
       </div>
@@ -267,6 +270,7 @@ export function CreatePanel(props: PanelProps) {
       <Button appearance="primary" disabled={!canSubmit} loading={busy} onClick={() => void submit()}>
         {start && clashing ? 'Create and start anyway' : start ? 'Create and start' : 'Create experiment'}
       </Button>
+      {missing && <span className="ui-faint ui-small">{missing}</span>}
 
       {linkExisting}
     </Group>

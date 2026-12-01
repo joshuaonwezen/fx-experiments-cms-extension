@@ -12,12 +12,12 @@ Documentation: [walkthrough](https://opti.joshuaonwezen.dev/demo/cms-ui-extensio
 ### Feature Experimentation sidebar (per page)
 - Lists the page's CMS variations and shows which one is open.
 - A page without a link offers **Run experiment** or **Run personalization**. A page has one or the other; unlink to switch.
-- **Run experiment** asks for three things: the variations, the metric, and who takes part (audiences by name, traffic %). It then creates:
+- **Run experiment** asks for three things: the variations, at least one metric (FX refuses an A/B rule without one), and who takes part (audiences by name, traffic %). It then creates:
   - **the flag**, with the `cms_flag` and `cms_key` variables set as defaults, so a variation added later in FX inherits them. Flag key and name are suggested and sit under *Advanced*;
   - **a content target**: `cms_key` names the open page by content key and language (`key:locale`), so the test follows the page to every URL it has and a renamed URL can't drop it;
   - **one FX variation per CMS variation**, plus `control` for the original page;
   - **an A/B rule** with an even split, the traffic %, audiences and metrics. It can start straight away.
-- **Readiness checklist** before starting: the page and every variation in the test are published (Start is refused otherwise), a metric is set, the flag targets this page by content key (a linked flag that doesn't gets a one-click **Target this page**), nothing else in FX changes the page (other experiments and targeted deliveries), and no variations from another tool are on the page.
+- **Readiness checklist** before starting: the page and every variation in the test are published and a metric is set (Start is refused otherwise), the flag targets this page by content key (a linked flag that doesn't gets a one-click **Target this page**), nothing else in FX changes the page (other experiments and targeted deliveries), and no variations from another tool are on the page.
 - **Once the test is linked:**
   - Start and pause. After starting, the panel checks the site's datafile until the test is live.
   - **Results in the panel:** visitors, conversion rate and lift per variation for the primary metric, with significant lifts marked and a significant winner named. **Full results in FX** links to FX's own results page.
@@ -102,11 +102,12 @@ yarn validate      # lint + typecheck + unit tests + build + ocp-app-sdk validat
 ocp dev            # sidebar + view in a simulated CMS host, calling the local backend
 ```
 
-The live suites in `tests/live/` call the real FX and CMS APIs in the `production` environment. They create throwaway flags (`cms_ext_smoke_*`, `cms_ext_e2e_*`) that are moved onto a content key no CMS item has before they start, and archive them afterwards, and never publish or delete CMS content. The end-to-end suite reads one page's variations: point the `content` constant at the top of `tests/live/experiments.live.test.ts` at a page with published variations on your instance first. The personalization suite takes its page from `FX_LIVE_CONTENT_KEY` and `FX_LIVE_VARIATIONS` (three published variations; the project needs two audiences) and is skipped without them.
+The live suites in `tests/live/` call the real FX and CMS APIs in the `production` environment. They create throwaway flags (`cms_ext_smoke_*`, `cms_ext_e2e_*`) that are moved onto a content key no CMS item has before they start, and archive them afterwards, and never publish or delete CMS content. The end-to-end and personalization suites read one page's variations: name it with `FX_LIVE_CONTENT_KEY` and list its published variations in `FX_LIVE_VARIATIONS` (four for the end-to-end suite, three for personalization, which also needs two audiences in the project). They are skipped without them.
 
 ```bash
 FX_LIVE=1 OPTIMIZELY_FX_API_TOKEN=<fx-token> OPTIMIZELY_FX_PROJECT_ID=<project-id> FX_LIVE_SDK_KEY=<sdk-key> \
-OPTIMIZELY_CMS_CLIENT_ID=<client-id> OPTIMIZELY_CMS_CLIENT_SECRET=<client-secret> yarn vitest run tests/live
+OPTIMIZELY_CMS_CLIENT_ID=<client-id> OPTIMIZELY_CMS_CLIENT_SECRET=<client-secret> \
+FX_LIVE_CONTENT_KEY=<content-key> FX_LIVE_VARIATIONS=<a>,<b>,<c>,<d> yarn vitest run tests/live
 ```
 
 `FX_LIVE_AUDIENCE_IDS=<id>,<id>` optionally adds audiences to the smoke test's rule.

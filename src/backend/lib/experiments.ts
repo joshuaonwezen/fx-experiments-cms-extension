@@ -12,7 +12,7 @@ import {
   visitorPaths,
 } from '../../shared/experiment';
 import {reservedVariationKeys, type SiteProfile} from '../../shared/profile';
-import {blockers, readiness} from '../../shared/readiness';
+import {blockers, NO_METRIC, readiness} from '../../shared/readiness';
 import {appliesTo, pageEntry, pageIdentity, withPage, type PageIdentity} from '../../shared/target';
 import type {
   ActionParams,
@@ -400,8 +400,12 @@ export async function ensureFlag(deps: Deps, content: ResolvedContent, flagKey: 
   if (next !== current) await fx.setStringDefault(existing, profile.keyVariable, next);
 }
 
+/** FX refuses an A/B rule without a metric, on create and on a later change. */
+function assertHasMetric(eventIds: number[]) {
+  if (eventIds.length === 0) throw new ActionError('no_metric', NO_METRIC);
+}
+
 async function eventMetrics({fx}: Deps, eventIds: number[]) {
-  if (eventIds.length === 0) return [];
   const events = await fx.listEvents();
   const byId = new Map(events.map((e) => [e.id, e]));
   return eventIds.map((id) => {
@@ -426,6 +430,8 @@ export async function createExperiment(deps: Deps, p: CreateExperimentParams): P
   const flagProblem = flagKeyProblem(p.flagKey, profile);
   if (flagProblem) throw new ActionError('invalid_flag_key', `Flag key: ${flagProblem}`);
   if (!p.variations.length) throw new ActionError('no_variations', 'Pick at least one CMS variation to test.');
+  // Before anything is created: FX refuses the rule, which would leave a flag without one.
+  assertHasMetric(p.eventIds);
 
   const content = await resolveContent(deps, p.content);
   // A link to another FX project doesn't block: the new link replaces it.
@@ -564,6 +570,7 @@ export async function removeVariations(
 }
 
 export async function setMetrics(deps: Deps, {content, eventIds}: ActionParams['setMetrics']): Promise<StatusResult> {
+  assertHasMetric(eventIds);
   const {link, fx} = await requireLinked(deps, content);
   await fx.setRuleMetrics(link.flagKey, link.ruleKey, await eventMetrics(deps, eventIds));
   return getStatus(deps, content);
