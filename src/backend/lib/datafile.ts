@@ -80,7 +80,7 @@ export function liveCmsRules(datafile: Datafile, profile: SiteProfile): LiveCmsR
 
   for (const flag of datafile.featureFlags) {
     const marker = flag.variables.find((v) => v.key === profile.markerVariable);
-    const content = flag.variables.find((v) => v.key === profile.contentVariable);
+    const content = flag.variables.find((v) => v.key === profile.keyVariable);
     // The site reads the marker as a boolean; a string "true" never matches.
     if (!marker || marker.type !== 'boolean') continue;
 

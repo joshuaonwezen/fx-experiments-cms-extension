@@ -99,10 +99,10 @@ describe.runIf(live)('FX lifecycle (live)', () => {
     ruleset = await fx.setRuleAudiences(FLAG, RULE, []);
     console.log('audience_conditions after clear', JSON.stringify(ruleset.rules[RULE].audience_conditions));
 
-    await fx.setStringDefault((await fx.getFlag(FLAG))!, DEFAULT_PROFILE.contentVariable, SCRATCH_2);
+    await fx.setStringDefault((await fx.getFlag(FLAG))!, DEFAULT_PROFILE.keyVariable, SCRATCH_2);
     const targeted = await fx.getFlag(FLAG);
-    console.log('target after update', targeted?.variable_definitions?.cms_content?.default_value);
-    expect(targeted?.variable_definitions?.cms_content?.default_value).toBe(SCRATCH_2);
+    console.log('target after update', targeted?.variable_definitions?.cms_key?.default_value);
+    expect(targeted?.variable_definitions?.cms_key?.default_value).toBe(SCRATCH_2);
 
     ruleset = await fx.setRuleRunning(FLAG, RULE, true);
     console.log('after start: ruleset.enabled', ruleset.enabled, 'rule', ruleset.rules[RULE].enabled, ruleset.rules[RULE].status);

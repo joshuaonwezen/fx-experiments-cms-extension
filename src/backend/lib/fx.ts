@@ -183,7 +183,7 @@ export class FxClient {
     content: string,
     profile: SiteProfile,
   ): Promise<FxFlag> {
-    const {markerVariable, contentVariable} = profile;
+    const {markerVariable, keyVariable} = profile;
     const flag = await this.request<FxFlag>('Create flag', `${this.flagsBase}/flags`, {
       method: 'POST',
       body: JSON.stringify({
@@ -192,7 +192,7 @@ export class FxClient {
         description,
         variable_definitions: {
           [markerVariable]: {key: markerVariable, type: 'boolean', default_value: 'true'},
-          [contentVariable]: {key: contentVariable, type: 'string', default_value: content},
+          [keyVariable]: {key: keyVariable, type: 'string', default_value: content},
         },
       }),
     });
@@ -452,7 +452,7 @@ export function runningCmsExperiments(
         ruleKey: rule.key,
         ruleName: rule.name || rule.key,
         kind: EXPERIMENT_RULE_TYPES.has(rule.type) ? ('experiment' as const) : ('delivery' as const),
-        content: flag.variable_definitions?.[profile.contentVariable]?.default_value ?? '',
+        content: flag.variable_definitions?.[profile.keyVariable]?.default_value ?? '',
         variations: [],
         flagUrl: flagUrl(flag.key),
       }));
@@ -490,7 +490,7 @@ export function effectiveContent(
   armKeys: string[],
   profile: SiteProfile,
 ): {content: string; perVariation: boolean} {
-  const {value, perVariation} = effectiveValue(flag, variations, armKeys, profile.contentVariable);
+  const {value, perVariation} = effectiveValue(flag, variations, armKeys, profile.keyVariable);
   return {content: value, perVariation};
 }
 

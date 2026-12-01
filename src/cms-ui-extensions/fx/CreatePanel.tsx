@@ -207,7 +207,7 @@ export function CreatePanel(props: PanelProps) {
               </Text>
               <Code wrap>{status.content.target}</Code>
               <Text color="fg.secondary" fontSize="sm">
-                The flag names this page by its content key ({profile.contentVariable}), so the test follows the page
+                The flag names this page by its content key ({profile.keyVariable}), so the test follows the page
                 to every URL it has, and a new URL can&apos;t drop it.
               </Text>
             </Group>

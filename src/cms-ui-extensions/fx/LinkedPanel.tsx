@@ -387,8 +387,8 @@ export function LinkedPanel(props: PanelProps) {
                 <Code wrap>{describeTarget(rule.content)}</Code>
                 <Text color="fg.secondary" fontSize="sm">
                   {rule.contentPerVariation
-                    ? `This flag sets ${profile.contentVariable} per variation; change it in FX.`
-                    : `The page(s) the test runs on, by content key (the flag's ${profile.contentVariable}).`}
+                    ? `This flag sets ${profile.keyVariable} per variation; change it in FX.`
+                    : `The page(s) the test runs on, by content key (the flag's ${profile.keyVariable}).`}
                 </Text>
               </Group>
             </Group>

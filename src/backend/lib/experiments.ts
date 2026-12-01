@@ -423,9 +423,9 @@ export async function createExperiment(deps: Deps, p: CreateExperimentParams): P
       );
     }
     // Ours, e.g. created for this page in another language: add this page to its target.
-    const current = existing.variable_definitions?.[profile.contentVariable]?.default_value ?? '';
+    const current = existing.variable_definitions?.[profile.keyVariable]?.default_value ?? '';
     const next = withPage(current, page);
-    if (next !== current) await fx.setStringDefault(existing, profile.contentVariable, next);
+    if (next !== current) await fx.setStringDefault(existing, profile.keyVariable, next);
   } else {
     await fx.createFlag(p.flagKey, p.flagName || p.flagKey, flagDescription(content.key, content.locale), target, profile);
   }
@@ -578,16 +578,16 @@ export async function setRunning(
  */
 export async function targetPage(deps: Deps, {content: ref}: ActionParams['targetPage']): Promise<StatusResult> {
   const {content, link, loaded, fx} = await requireLinked(deps, ref);
-  const {contentVariable} = deps.profile;
+  const {keyVariable} = deps.profile;
   if (loaded.summary.contentPerVariation) {
     throw new ActionError(
       'target_per_variation',
-      `Flag "${link.flagKey}" sets its target per variation, so it has to be changed in FX (${contentVariable}).`,
+      `Flag "${link.flagKey}" sets its target per variation, so it has to be changed in FX (${keyVariable}).`,
     );
   }
-  const current = loaded.flag.variable_definitions?.[contentVariable]?.default_value ?? '';
+  const current = loaded.flag.variable_definitions?.[keyVariable]?.default_value ?? '';
   const next = withPage(current, pageOf(content));
-  if (next !== current) await fx.setStringDefault(loaded.flag, contentVariable, next);
+  if (next !== current) await fx.setStringDefault(loaded.flag, keyVariable, next);
   await saveLink({...link, content: next});
   return getStatus(deps, ref);
 }
@@ -614,9 +614,9 @@ export async function linkExisting(
   if (marker.type !== 'boolean') {
     throw new ActionError('not_cms_flag', `${profile.markerVariable} on "${flagKey}" is a ${marker.type}; the site needs a boolean.`);
   }
-  const contentDef = flag.variable_definitions?.[profile.contentVariable];
+  const contentDef = flag.variable_definitions?.[profile.keyVariable];
   if (contentDef && contentDef.type !== 'string') {
-    throw new ActionError('not_cms_flag', `${profile.contentVariable} on "${flagKey}" is a ${contentDef.type}; the site needs a string.`);
+    throw new ActionError('not_cms_flag', `${profile.keyVariable} on "${flagKey}" is a ${contentDef.type}; the site needs a string.`);
   }
   const ruleset = await fx.getRuleset(flagKey);
   const abRules = (ruleset.rule_priorities ?? Object.keys(ruleset.rules)).filter(

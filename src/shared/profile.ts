@@ -6,7 +6,7 @@ export interface SiteProfile {
   /** Boolean flag variable that marks a flag as driving CMS content. */
   markerVariable: string;
   /** String flag variable naming the CMS page(s) the flag changes: `key:locale@host` entries. */
-  contentVariable: string;
+  keyVariable: string;
   /** FX variation that serves the page's original (base) content. */
   controlKey: string;
   /** Flag keys the site reserves for something else (the demo's Web Experimentation bridge uses `wx`). */
@@ -24,7 +24,7 @@ export interface SiteProfile {
 
 export const DEFAULT_PROFILE: SiteProfile = {
   markerVariable: 'cms_flag',
-  contentVariable: 'cms_content',
+  keyVariable: 'cms_key',
   controlKey: 'control',
   reservedFlagKeys: ['wx'],
   reservedVariationPrefixes: ['wx_'],

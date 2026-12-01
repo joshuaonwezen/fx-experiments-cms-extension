@@ -2,7 +2,7 @@
 
 The extension creates Feature Experimentation (FX) flags whose variations are CMS variations of a page. It never configures your site. Instead, your site follows one convention, described on this page, and any site that does works with the extension. A walkthrough of a site built this way: [how the site side works](https://opti.joshuaonwezen.dev/demo/feature-experimentation).
 
-The names used below (`cms_flag`, `cms_content`, `control`, `wx`, `wx_`, `--` and the preview path) are the defaults in `DEFAULT_PROFILE` in `src/shared/profile.ts`. If your site uses other names, change that one object and redeploy the app. Installs have no site settings.
+The names used below (`cms_flag`, `cms_key`, `control`, `wx`, `wx_`, `--` and the preview path) are the defaults in `DEFAULT_PROFILE` in `src/shared/profile.ts`. If your site uses other names, change that one object and redeploy the app. Installs have no site settings.
 
 ## The flow on each request
 
@@ -10,7 +10,7 @@ The names used below (`cms_flag`, `cms_content`, `control`, `wx`, `wx_`, `--` an
 2. **Keep the decisions that drive CMS content for this page.** A decision applies when all of these hold:
    - it is enabled and its variation key is not `off`;
    - its `cms_flag` variable is the boolean `true`;
-   - its `cms_content` variable names the page the request resolves to (see [Content targets](#content-targets)).
+   - its `cms_key` variable names the page the request resolves to (see [Content targets](#content-targets)).
 
    The decision is made before the page is fetched, so the site needs a way from the request path to the page's content key. One way: list the URLs (every language) of the keys the flags target, from Graph, cache that, and resolve the path against it the same way your router picks a page.
 3. **Fetch the page with the decided variation keys.** Ask Optimizely Graph for the page with a variation filter that names the decided keys and keeps the original page as the fallback:
@@ -24,11 +24,11 @@ The names used below (`cms_flag`, `cms_content`, `control`, `wx`, `wx_`, `--` an
 ## The flag
 
 - **A boolean marker variable** (`cms_flag`). The site applies a flag to CMS content only when the decided variation's value is `true`. It must be of type boolean: a string `"true"` does not count, and the extension ignores such flags too.
-- **A string content variable** (`cms_content`) naming the page the flag changes. The extension sets both as variable **defaults**, so a variation added later in FX inherits them. A flag may also set them per variation; the extension reads the effective value either way.
+- **A string content variable** (`cms_key`) naming the page the flag changes. The extension sets both as variable **defaults**, so a variation added later in FX inherits them. A flag may also set them per variation; the extension reads the effective value either way.
 
 ### Content targets
 
-`cms_content` is a comma-separated list of `key[:locale][@host]` entries:
+`cms_key` is a comma-separated list of `key[:locale][@host]` entries:
 
 | Part | Means | Absent means |
 |---|---|---|
@@ -54,7 +54,7 @@ function targetsPage(value: string, page: {key: string; locale: string; host: st
 }
 ```
 
-A flag without `cms_content` should apply nowhere. If an existing flag targets another page, or none, the panel's **Target this page** adds the open page to it.
+A flag without `cms_key` should apply nowhere. If an existing flag targets another page, or none, the panel's **Target this page** adds the open page to it.
 
 ## Variations
 

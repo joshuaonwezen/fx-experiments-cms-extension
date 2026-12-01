@@ -62,7 +62,7 @@ describe('runningCmsExperiments', () => {
     name: key,
     variable_definitions: {
       ...(cmsFlag === null ? {} : {cms_flag: {key: 'cms_flag', type: 'boolean', default_value: cmsFlag}}),
-      ...(content === null ? {} : {cms_content: {key: 'cms_content', type: 'string', default_value: content}}),
+      ...(content === null ? {} : {cms_key: {key: 'cms_key', type: 'string', default_value: content}}),
     },
     environments: {production: {enabled: envEnabled, rules_detail: rules}},
   });
@@ -156,7 +156,7 @@ const DATAFILE: Datafile = {
       rolloutId: 'r-home',
       variables: [
         {id: '202611', key: 'cms_flag', type: 'boolean', defaultValue: 'true'},
-        {id: '240001', key: 'cms_content', type: 'string', defaultValue: 'dcf0e497951c4517ac1a7d7ecff0b853:en'},
+        {id: '240001', key: 'cms_key', type: 'string', defaultValue: 'dcf0e497951c4517ac1a7d7ecff0b853:en'},
       ],
     },
     {
@@ -165,7 +165,7 @@ const DATAFILE: Datafile = {
       rolloutId: 'r-offer',
       variables: [
         {id: '229873', key: 'cms_flag', type: 'boolean', defaultValue: 'false'},
-        {id: '240002', key: 'cms_content', type: 'string', defaultValue: ''},
+        {id: '240002', key: 'cms_key', type: 'string', defaultValue: ''},
       ],
     },
     {
@@ -248,14 +248,14 @@ describe('effectiveContent', () => {
   const flag = {
     key: 'savings_offer',
     name: 'savings_offer',
-    variable_definitions: {cms_content: {key: 'cms_content', type: 'string', default_value: ''}},
+    variable_definitions: {cms_key: {key: 'cms_key', type: 'string', default_value: ''}},
   };
 
   it('reads per-variation overrides instead of the blank default', () => {
     const variations = ['control', 'rate_led'].map((key) => ({
       key,
       name: key,
-      variables: {cms_content: {key: 'cms_content', type: 'string', value: SAVINGS, is_default: false}},
+      variables: {cms_key: {key: 'cms_key', type: 'string', value: SAVINGS, is_default: false}},
     }));
     expect(effectiveContent(flag, variations, ['control', 'rate_led'], P)).toEqual({content: SAVINGS, perVariation: true});
   });
