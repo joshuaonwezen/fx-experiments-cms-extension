@@ -1,4 +1,5 @@
 import type {SiteProfile} from '../../shared/profile';
+import type {RuleTarget} from '../../shared/target';
 import type {AudienceOption, RunningExperiment} from '../../shared/types';
 import {ApiError, requestJson} from './http';
 
@@ -63,14 +64,14 @@ export interface LiveCmsRule {
   flagKey: string;
   ruleKey: string;
   kind: 'experiment' | 'delivery';
-  route: string;
+  target: RuleTarget;
   variations: string[];
 }
 
 /**
  * Every live rule that makes the site serve CMS content: an enabled rule whose served
- * variations (feature on, marker variable true) carry a route. Mirrors the site's
- * middleware filter: enabled decision, not `off`, marker === true, route matches.
+ * variations (feature on, marker variable true) carry a target. Mirrors the site's
+ * middleware filter: enabled decision, not `off`, marker === true, target names the page.
  */
 export function liveCmsRules(datafile: Datafile, profile: SiteProfile): LiveCmsRule[] {
   const experiments = new Map(datafile.experiments.map((e) => [e.id, e]));
@@ -79,6 +80,7 @@ export function liveCmsRules(datafile: Datafile, profile: SiteProfile): LiveCmsR
 
   for (const flag of datafile.featureFlags) {
     const marker = flag.variables.find((v) => v.key === profile.markerVariable);
+    const content = flag.variables.find((v) => v.key === profile.contentVariable);
     const route = flag.variables.find((v) => v.key === profile.routeVariable);
     // The site reads the marker as a boolean; a string "true" never matches.
     if (!marker || marker.type !== 'boolean') continue;
@@ -92,13 +94,14 @@ export function liveCmsRules(datafile: Datafile, profile: SiteProfile): LiveCmsR
         (v) => v.featureEnabled && v.key !== 'off' && valueOf(v, marker).toLowerCase() === 'true',
       );
       if (served.length === 0) return;
-      const routes = [...new Set(served.map((v) => valueOf(v, route).trim()))];
+      // The union over the served arms: an arm may override the default.
+      const union = (def: {id: string; defaultValue: string} | undefined) =>
+        [...new Set(served.map((v) => valueOf(v, def).trim()).filter(Boolean))].join(', ');
       rules.push({
         flagKey: flag.key,
         ruleKey: rule.key,
         kind,
-        // A blank route anywhere means "every route".
-        route: routes.includes('') ? '' : routes.join(', '),
+        target: {content: union(content), route: union(route)},
         variations: served.map((v) => v.key),
       });
     };

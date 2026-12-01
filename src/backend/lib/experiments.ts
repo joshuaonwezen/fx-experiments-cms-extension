@@ -3,22 +3,17 @@ import {logger} from '@zaiusinc/app-sdk';
 import {
   addArms,
   defaultFlagKey,
-  defaultRoute,
   experimentKeys,
   flagKeyProblem,
   normalizeKey,
   removeArms,
-  routeCovers,
-  routeProblem,
-  routesOverlap,
   splitTraffic,
-  uncoveredPaths,
   variationNameProblem,
   visitorPaths,
-  withPaths,
 } from '../../shared/experiment';
 import {reservedVariationKeys, type SiteProfile} from '../../shared/profile';
 import {blockers, readiness} from '../../shared/readiness';
+import {appliesTo, pageEntry, pageIdentity, withPage, type PageIdentity, type RuleTarget} from '../../shared/target';
 import type {
   ActionParams,
   AudienceOption,
@@ -210,6 +205,7 @@ export function deleteCandidates(
   link: ExperimentLink,
   armKeys: string[],
   live: RunningExperiment[] | null,
+  page: PageIdentity,
   paths: string[],
   profile: SiteProfile,
 ): DeleteCandidate[] {
@@ -221,7 +217,7 @@ export function deleteCandidates(
   }
   for (const rule of live) {
     if (rule.flagKey === link.flagKey && rule.ruleKey === link.ruleKey) continue;
-    if (!paths.some((p) => routeCovers(rule.route, p))) continue;
+    if (!appliesTo(rule.target, page, paths)) continue;
     // The Flags API fallback can't say which variations a rule serves: keep them all.
     if (rule.variations.length === 0) return [];
     rule.variations.forEach((v) => keep.add(v));
@@ -293,6 +289,7 @@ export async function getStatus(deps: Deps, ref: ContentRef): Promise<StatusResu
   }
 
   const live = await livePromise;
+  const page = pageIdentity(content.key, content.locale, content.publicUrl);
   const paths = visitorPaths(content.publicUrl, content.locale, content.primaryLocale);
   const armKeys = rule ? rule.variations.map((v) => v.key) : [];
   return {
@@ -303,7 +300,7 @@ export async function getStatus(deps: Deps, ref: ContentRef): Promise<StatusResu
       currentVariation: content.currentVariation,
       basePublished: content.basePublished,
       suggestedFlagKey: defaultFlagKey(content.displayName, content.key.slice(0, 8)),
-      suggestedRoute: defaultRoute(content.publicUrl, content.locale, content.primaryLocale),
+      target: pageEntry(page),
       visitorPaths: paths,
     },
     cmsVariations: content.variations,
@@ -314,7 +311,7 @@ export async function getStatus(deps: Deps, ref: ContentRef): Promise<StatusResu
     // Rules inside one flag don't compete: FX gives a visitor one rule per flag.
     runningExperiments: live ? live.rules.filter((r) => r.flagKey !== link?.flagKey) : null,
     liveOnSite: link && live?.datafile ? isRuleLive(live.datafile, link.flagKey, link.ruleKey) : null,
-    deleteCandidates: link ? deleteCandidates(content, link, armKeys, live?.rules ?? null, paths, profile) : [],
+    deleteCandidates: link ? deleteCandidates(content, link, armKeys, live?.rules ?? null, page, paths, profile) : [],
     otherProjectLink: other ? {flagKey: other.flagKey, displayName: other.displayName} : null,
     settings: {
       projectId: deps.fx.projectId,
@@ -326,13 +323,14 @@ export async function getStatus(deps: Deps, ref: ContentRef): Promise<StatusResu
 }
 
 /** Refuses to start while a blocking readiness item fails (unpublished page or variation). */
-function assertReady(deps: Deps, content: ResolvedContent, arms: string[], route: string, metricCount: number) {
+function assertReady(deps: Deps, content: ResolvedContent, arms: string[], target: RuleTarget, metricCount: number) {
   const items = readiness({
     basePublished: content.basePublished,
     arms: arms.filter((a) => !reservedVariationKeys(deps.profile).includes(a)),
     cmsVariations: content.variations,
     metricCount,
-    route,
+    target,
+    page: pageOf(content),
     visitorPaths: [],
     running: [],
     profile: deps.profile,
@@ -341,27 +339,32 @@ function assertReady(deps: Deps, content: ResolvedContent, arms: string[], route
   if (problems.length > 0) throw new ActionError('not_ready', `Not ready to start. ${problems.join(' ')}`);
 }
 
+const pageOf = (content: ResolvedContent): PageIdentity => pageIdentity(content.key, content.locale, content.publicUrl);
+const pathsOf = (content: ResolvedContent) => visitorPaths(content.publicUrl, content.locale, content.primaryLocale);
+
 /**
- * Refuses to start `flagKey` on `route` while another CMS experiment or delivery serves
- * an overlapping route, unless the editor confirmed.
+ * Refuses to start `flagKey` on this page while another CMS experiment or delivery also
+ * reaches it, unless the editor confirmed.
  */
-async function assertNoRunningClash(deps: Deps, fx: FxClient, flagKey: string, route: string, confirmed?: boolean) {
+async function assertNoRunningClash(deps: Deps, fx: FxClient, flagKey: string, content: ResolvedContent, confirmed?: boolean) {
   if (confirmed) return;
   const {rules} = await liveState(deps, fx);
-  const clashes = rules.filter((e) => e.flagKey !== flagKey && routesOverlap(e.route, route));
+  const page = pageOf(content);
+  const paths = pathsOf(content);
+  const clashes = rules.filter((e) => e.flagKey !== flagKey && appliesTo(e.target, page, paths));
   if (clashes.length === 0) return;
   const names = clashes
-    .map((e) => `${e.flagKey} / ${e.ruleKey} (${e.kind === 'delivery' ? 'personalization' : 'experiment'}, ${e.route || 'every route'})`)
+    .map((e) => `${e.flagKey} / ${e.ruleKey} (${e.kind === 'delivery' ? 'personalization' : 'experiment'})`)
     .join(', ');
   throw new ActionError(
     'experiment_running',
-    `Already changing this route: ${names}. Visitors would get both, but the page shows one variation, ` +
+    `Already changing this page: ${names}. Visitors would get both, but the page shows one variation, ` +
       'so the results get muddied. Pause it first, or start anyway.',
   );
 }
 
-function flagDescription(contentKey: string, locale: string, route: string): string {
-  return `Created by the Feature Experimentation CMS extension for content ${contentKey} (${locale}), route ${route}.`;
+function flagDescription(contentKey: string, locale: string): string {
+  return `Created by the Feature Experimentation CMS extension for content ${contentKey} (${locale}).`;
 }
 
 async function eventMetrics({fx}: Deps, eventIds: number[]) {
@@ -389,9 +392,6 @@ export async function createExperiment(deps: Deps, p: CreateExperimentParams): P
   const {fx, profile} = deps;
   const flagProblem = flagKeyProblem(p.flagKey, profile);
   if (flagProblem) throw new ActionError('invalid_flag_key', `Flag key: ${flagProblem}`);
-  const route = p.route.trim();
-  const routeIssue = routeProblem(route);
-  if (routeIssue) throw new ActionError('invalid_route', `Route: ${routeIssue}`);
   if (!p.variations.length) throw new ActionError('no_variations', 'Pick at least one CMS variation to test.');
 
   const content = await resolveContent(deps, p.content);
@@ -405,10 +405,13 @@ export async function createExperiment(deps: Deps, p: CreateExperimentParams): P
     if (problem) throw new ActionError('invalid_variation', `${name}: ${problem}`);
     if (!cmsNames.has(name)) throw new ActionError('unknown_variation', `"${name}" isn't a variation of this page.`);
   }
+  // The flag names this page by content key, on the site that serves it.
+  const page = pageOf(content);
+  const target = pageEntry(page);
   // Before anything is created, so a refusal leaves FX untouched.
   if (p.start) {
-    assertReady(deps, content, p.variations, route, p.eventIds.length);
-    await assertNoRunningClash(deps, fx, p.flagKey, route, p.confirmConflicts);
+    assertReady(deps, content, p.variations, {content: target, route: ''}, p.eventIds.length);
+    await assertNoRunningClash(deps, fx, p.flagKey, content, p.confirmConflicts);
   }
   const metrics = await eventMetrics(deps, p.eventIds);
 
@@ -423,20 +426,14 @@ export async function createExperiment(deps: Deps, p: CreateExperimentParams): P
         `Flag "${p.flagKey}" already exists in FX. Pick another key, or use "Link an existing flag".`,
       );
     }
-    // Ours, e.g. created for this page in another language: widen its route to this one.
-    const current = existing.variable_definitions?.[profile.routeVariable]?.default_value ?? '';
-    const entries = route.split(',').map((e) => e.trim());
-    if (current.trim() && uncoveredPaths(current, entries).length > 0) {
-      await fx.setRouteDefault(p.flagKey, profile.routeVariable, withPaths(current, entries));
-    }
+    // Ours, e.g. created for this page in another language: add this page to its target.
+    // A flag made before content targets gets the variable, which the site then reads
+    // instead of its old route.
+    const current = existing.variable_definitions?.[profile.contentVariable]?.default_value ?? '';
+    const next = withPage(current, page);
+    if (next !== current) await fx.setStringDefault(existing, profile.contentVariable, next);
   } else {
-    await fx.createFlag(
-      p.flagKey,
-      p.flagName || p.flagKey,
-      flagDescription(content.key, content.locale, route),
-      route,
-      profile,
-    );
+    await fx.createFlag(p.flagKey, p.flagName || p.flagKey, flagDescription(content.key, content.locale), target, profile);
   }
 
   const keys = experimentKeys(p.variations, profile.controlKey);
@@ -469,7 +466,7 @@ export async function createExperiment(deps: Deps, p: CreateExperimentParams): P
     flagKey: p.flagKey,
     ruleKey,
     environmentKey: fx.environmentKey,
-    route,
+    content: target,
     displayName: p.displayName || content.displayName,
     createdAt: new Date().toISOString(),
   });
@@ -574,35 +571,31 @@ export async function setRunning(
   const {content, link, loaded, fx} = await requireLinked(deps, ref);
   const {summary} = loaded;
   if (running) {
-    assertReady(deps, content, summary.variations.map((v) => v.key), summary.route, summary.metrics.length);
-    // summary.route is the flag's effective route; '' means the flag applies to every route.
-    await assertNoRunningClash(deps, fx, link.flagKey, summary.route, confirmConflicts);
+    assertReady(deps, content, summary.variations.map((v) => v.key), summary.target, summary.metrics.length);
+    await assertNoRunningClash(deps, fx, link.flagKey, content, confirmConflicts);
   }
   await fx.setRuleRunning(link.flagKey, link.ruleKey, running);
   return getStatus(deps, ref);
 }
 
-export async function setRoute(deps: Deps, {content, route}: ActionParams['setRoute']): Promise<StatusResult> {
-  const trimmed = route.trim();
-  const problem = routeProblem(trimmed);
-  if (problem) throw new ActionError('invalid_route', `Route: ${problem}`);
-  const {link, loaded, fx} = await requireLinked(deps, content);
-  const {routeVariable} = deps.profile;
-  if (!loaded.flag.variable_definitions?.[routeVariable]) {
+/**
+ * Points the linked flag at this page by content key: adds the page to the flag's content
+ * target. For a flag made before content targets, or one linked from elsewhere.
+ */
+export async function targetPage(deps: Deps, {content: ref}: ActionParams['targetPage']): Promise<StatusResult> {
+  const {content, link, loaded, fx} = await requireLinked(deps, ref);
+  const {contentVariable} = deps.profile;
+  if (loaded.summary.targetPerVariation) {
     throw new ActionError(
-      'no_route_variable',
-      `Flag "${link.flagKey}" has no ${routeVariable} variable, so it applies to every route. Add the variable in FX to scope it.`,
+      'target_per_variation',
+      `Flag "${link.flagKey}" sets its target per variation, so it has to be changed in FX (${contentVariable}).`,
     );
   }
-  if (loaded.summary.routePerVariation) {
-    throw new ActionError(
-      'route_per_variation',
-      `Flag "${link.flagKey}" sets ${routeVariable} per variation, so the route has to be changed in FX.`,
-    );
-  }
-  await fx.setRouteDefault(link.flagKey, routeVariable, trimmed);
-  await saveLink({...link, route: trimmed});
-  return getStatus(deps, content);
+  const current = loaded.flag.variable_definitions?.[contentVariable]?.default_value ?? '';
+  const next = withPage(current, pageOf(content));
+  if (next !== current) await fx.setStringDefault(loaded.flag, contentVariable, next);
+  await saveLink({...link, content: next});
+  return getStatus(deps, ref);
 }
 
 export async function linkExisting(
@@ -627,9 +620,11 @@ export async function linkExisting(
   if (marker.type !== 'boolean') {
     throw new ActionError('not_cms_flag', `${profile.markerVariable} on "${flagKey}" is a ${marker.type}; the site needs a boolean.`);
   }
-  const routeDef = flag.variable_definitions?.[profile.routeVariable];
-  if (routeDef && routeDef.type !== 'string') {
-    throw new ActionError('not_cms_flag', `${profile.routeVariable} on "${flagKey}" is a ${routeDef.type}; the site needs a string.`);
+  for (const variable of [profile.contentVariable, profile.routeVariable]) {
+    const def = flag.variable_definitions?.[variable];
+    if (def && def.type !== 'string') {
+      throw new ActionError('not_cms_flag', `${variable} on "${flagKey}" is a ${def.type}; the site needs a string.`);
+    }
   }
   const ruleset = await fx.getRuleset(flagKey);
   const abRules = (ruleset.rule_priorities ?? Object.keys(ruleset.rules)).filter(
@@ -639,8 +634,8 @@ export async function linkExisting(
   if (!chosen || !ruleset.rules[chosen] || ruleset.rules[chosen].type !== 'a/b') {
     throw new ActionError('no_ab_rule', `Flag "${flagKey}" has no A/B rule${ruleKey ? ` "${ruleKey}"` : ''} in ${fx.environmentKey}.`);
   }
-  // The route on the link is informational; the flag's own variable stays the authority.
-  // If it doesn't cover this page, the status shows that with a one-click fix.
+  // The target on the link is informational; the flag's own variable stays the authority.
+  // If it doesn't name this page, the status shows that with a one-click fix.
   await saveLink({
     contentKey: content.key,
     locale: content.locale,
@@ -648,7 +643,7 @@ export async function linkExisting(
     flagKey,
     ruleKey: chosen,
     environmentKey: fx.environmentKey,
-    route: routeDef?.default_value ?? '',
+    content: flag.variable_definitions?.[profile.contentVariable]?.default_value ?? '',
     displayName: displayName || content.displayName,
     createdAt: new Date().toISOString(),
   });
@@ -784,8 +779,15 @@ export async function deleteVariations(deps: Deps, {content: ref, confirm}: Acti
   const {content, link, loaded, fx} = await requireLinked(deps, ref, {ended: true});
   if (!link.conclusion) throw new ActionError('not_ended', 'End the experiment before deleting its variations.');
   const live = await liveState(deps, fx).catch(() => null);
-  const paths = visitorPaths(content.publicUrl, content.locale, content.primaryLocale);
-  const candidates = deleteCandidates(content, link, Object.keys(loaded.rule.variations ?? {}), live?.rules ?? null, paths, deps.profile);
+  const candidates = deleteCandidates(
+    content,
+    link,
+    Object.keys(loaded.rule.variations ?? {}),
+    live?.rules ?? null,
+    pageOf(content),
+    pathsOf(content),
+    deps.profile,
+  );
   const listed = candidates.map((c) => c.name).sort().join(',');
   if (listed !== [...confirm].sort().join(',')) {
     throw new ActionError('stale_confirmation', 'The list of variations to delete changed. Review it and confirm again.');
@@ -854,6 +856,15 @@ export async function getResults(deps: Deps, ref: ContentRef): Promise<ResultsAn
     }
     throw error;
   }
+}
+
+/**
+ * Whether the site's datafile serves the rule yet. The panel polls this while a test goes
+ * live: the datafile comes from FX's CDN, so it costs no FX or CMS API calls.
+ */
+export async function checkLive({fx}: Deps, {flagKey, ruleKey}: ActionParams['checkLive']): Promise<{live: boolean | null}> {
+  if (!fx.sdkKey) return {live: null};
+  return {live: isRuleLive(await fetchDatafile(fx.sdkKey, {fresh: true}), flagKey, ruleKey)};
 }
 
 export async function listAudiences({fx}: Deps): Promise<AudienceOption[]> {

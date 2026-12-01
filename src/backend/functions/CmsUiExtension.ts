@@ -6,6 +6,7 @@ import {CmsClient} from '../lib/cms';
 import {ActionError} from '../lib/errors';
 import {
   archiveFlag,
+  checkLive,
   createExperiment,
   deleteVariations,
   Deps,
@@ -20,10 +21,10 @@ import {
   removeVariations,
   setAudiences,
   setMetrics,
-  setRoute,
   setRunning,
   setTraffic,
   syncVariations,
+  targetPage,
   unlink,
 } from '../lib/experiments';
 import {FxClient} from '../lib/fx';
@@ -73,7 +74,7 @@ const HANDLERS: Handlers = {
   setTraffic,
   setAudiences,
   setRunning,
-  setRoute,
+  targetPage,
   linkExisting,
   unlink,
   endExperiment,
@@ -81,6 +82,7 @@ const HANDLERS: Handlers = {
   archiveFlag,
   listExperiments: (deps) => listExperiments(deps),
   forgetLink,
+  checkLive,
 };
 
 // Actions that change FX, the CMS or the link store. Each success is logged: the
@@ -92,6 +94,7 @@ const READ_ONLY = new Set<ActionName>([
   'listCmsFlags',
   'getResults',
   'listExperiments',
+  'checkLive',
 ]);
 
 function auditFields(params: Record<string, unknown>) {

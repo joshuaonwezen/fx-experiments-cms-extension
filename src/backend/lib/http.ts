@@ -24,10 +24,14 @@ function codeFor(service: Service, status: number): string {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Both APIs answer bursts with 429 + Retry-After. A function invocation has a time
-// budget, so the wait is capped well below the one in the site's seed scripts.
-const MAX_ATTEMPTS = 4;
-const MAX_RETRY_WAIT_S = 8;
+// Both APIs answer bursts with 429 + Retry-After. The CMS editor gives up on a call long
+// before a long backoff ends, so it showed a timeout instead of the cause: retry twice,
+// briefly, then say plainly that the API is busy. Fewer calls is the real fix (the
+// shared CMS token and readCache.ts).
+const MAX_ATTEMPTS = 3;
+const MAX_RETRY_WAIT_S = 2;
+
+const SERVICE_NAMES: Record<Service, string> = {fx: 'Feature Experimentation', cms: 'The CMS'};
 
 /**
  * fetch + JSON with 429 backoff. Throws ApiError on any non-2xx, with the start of the
@@ -48,6 +52,13 @@ export async function requestJson<T>(
       continue;
     }
     const text = await res.text();
+    if (res.status === 429) {
+      throw new ApiError(
+        429,
+        codeFor(service, 429),
+        `${SERVICE_NAMES[service]} is limiting how often the extension may call it (${label}). Try again in a minute.`,
+      );
+    }
     if (!res.ok) {
       throw new ApiError(res.status, codeFor(service, res.status), `${label}: HTTP ${res.status} ${text.slice(0, 300)}`);
     }

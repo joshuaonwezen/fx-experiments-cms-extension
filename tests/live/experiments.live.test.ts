@@ -1,6 +1,7 @@
 // End-to-end over the real CMS and FX APIs: the service layer the cms_extension function
 // routes to, with the app-sdk's in-memory stores standing in for OCP storage. Reads a
-// page's variations, builds an experiment on a scratch route (so nothing is served),
+// page's variations, builds an experiment that targets the page on a scratch host that no
+// site has (so nothing is served, even while it runs or ships its winner),
 // exercises every action, then archives the flag.
 //
 // It ends the test through an FX rollout only. Never run the "make it the page in the
@@ -12,7 +13,7 @@
 //   OPTIMIZELY_CMS_CLIENT_ID=… OPTIMIZELY_CMS_CLIENT_SECRET=… \
 //   FX_LIVE_CONTENT_KEY=<content key> FX_LIVE_VARIATIONS=a,b,c,d \
 //   [FX_LIVE_LOCALE=en] [FX_LIVE_VERSION=<a variation's version>] \
-//   [FX_LIVE_PUBLIC_URL=https://www.example.com/page] [FX_LIVE_AUDIENCE_IDS=123,456] \
+//   [FX_LIVE_AUDIENCE_IDS=123,456] \
 //   yarn vitest run tests/live/experiments.live.test.ts
 import {afterAll, describe, expect, it} from 'vitest';
 
@@ -30,10 +31,10 @@ import {
   removeVariations,
   setAudiences,
   setMetrics,
-  setRoute,
   setRunning,
   setTraffic,
   syncVariations,
+  targetPage,
   unlink,
 } from '../../src/backend/lib/experiments';
 import {FxClient} from '../../src/backend/lib/fx';
@@ -52,8 +53,11 @@ const content = {
   key: process.env.FX_LIVE_CONTENT_KEY ?? '',
   locale: process.env.FX_LIVE_LOCALE ?? 'en',
   ...(process.env.FX_LIVE_VERSION ? {version: process.env.FX_LIVE_VERSION} : {}),
-  ...(process.env.FX_LIVE_PUBLIC_URL ? {publicUrl: process.env.FX_LIVE_PUBLIC_URL} : {}),
+  // Never the page's real URL: its host goes into the flag's target, and a real host
+  // would put the running test on the live site.
+  publicUrl: 'https://fx-ext-e2e.invalid/scratch',
 };
+const TARGET = `${content.key.replace(/-/g, '').toLowerCase()}:${content.locale}@fx-ext-e2e.invalid`;
 const FLAG = `cms_ext_e2e_${Date.now().toString(36)}`;
 
 describe.runIf(live && Boolean(content.key) && Boolean(D))('experiment actions (live CMS + FX)', () => {
@@ -85,8 +89,7 @@ describe.runIf(live && Boolean(content.key) && Boolean(D))('experiment actions (
     const status = await getStatus(deps, content);
     expect(status.content.key).toBe(content.key.replace(/-/g, '').toLowerCase());
     if (content.version) expect(status.content.currentVariation).not.toBeNull();
-    // Both forms of the default-language URL start with a slash.
-    if (content.publicUrl) expect(status.content.suggestedRoute).toMatch(/^\//);
+    expect(status.content.target).toBe(TARGET);
     expect(status.content.basePublished).toBe(true);
     expect(status.cmsVariations.map((v) => v.name)).toEqual(expect.arrayContaining([A, B, C, D]));
     expect(status.link).toBeNull();
@@ -101,7 +104,6 @@ describe.runIf(live && Boolean(content.key) && Boolean(D))('experiment actions (
       displayName: 'Homepage (e2e)',
       flagKey: FLAG,
       flagName: 'CMS ext e2e',
-      route: '/fx-ext-e2e',
       variations: [A, B],
       eventIds: [e1.id, e2.id],
       audienceIds,
@@ -111,7 +113,7 @@ describe.runIf(live && Boolean(content.key) && Boolean(D))('experiment actions (
     expect(status.link?.flagKey).toBe(FLAG);
     expect(status.rule?.running).toBe(false);
     expect(status.rule?.trafficPercent).toBe(50);
-    expect(status.rule?.route).toBe('/fx-ext-e2e');
+    expect(status.rule?.target).toEqual({content: TARGET, route: ''});
     expect(status.rule?.variations.map((v) => [v.key, v.percent])).toEqual([
       ['control', 33.34],
       [A, 33.33],
@@ -124,7 +126,7 @@ describe.runIf(live && Boolean(content.key) && Boolean(D))('experiment actions (
 
     await expect(
       createExperiment(deps, {
-        content, displayName: 'x', flagKey: FLAG, flagName: 'x', route: '/x',
+        content, displayName: 'x', flagKey: FLAG, flagName: 'x',
         variations: [A], eventIds: [], audienceIds: [], trafficPercent: 100, start: false,
       }),
     ).rejects.toMatchObject({code: 'already_linked'});
@@ -148,9 +150,10 @@ describe.runIf(live && Boolean(content.key) && Boolean(D))('experiment actions (
     status = await setMetrics(deps, {content, eventIds: [e3.id]});
     expect(status.rule?.metrics.map((m) => m.eventId)).toEqual([e3.id]);
 
-    status = await setRoute(deps, {content, route: '/fx-ext-e2e-2'});
-    expect(status.rule?.route).toBe('/fx-ext-e2e-2');
-    expect(status.link?.route).toBe('/fx-ext-e2e-2');
+    // Already targeted: nothing changes.
+    status = await targetPage(deps, {content});
+    expect(status.rule?.target.content).toBe(TARGET);
+    expect(status.link?.content).toBe(TARGET);
 
     status = await setRunning(deps, {content, running: true});
     expect(status.rule?.running).toBe(true);

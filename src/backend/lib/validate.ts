@@ -120,7 +120,6 @@ export const PARSERS: Parsers = {
     displayName: str(p.displayName, 'displayName', {optional: true}),
     flagKey: fxKey(p.flagKey, 'flagKey'),
     flagName: str(p.flagName, 'flagName', {optional: true}),
-    route: str(p.route, 'route', {max: 1000}),
     variations: fxKeys(p.variations, 'variations'),
     eventIds: ids(p.eventIds, 'eventIds'),
     audienceIds: ids(p.audienceIds, 'audienceIds'),
@@ -138,7 +137,8 @@ export const PARSERS: Parsers = {
   setTraffic: (p) => ({content: contentRef(p.content), trafficPercent: percent(p.trafficPercent, 'trafficPercent')}),
   setAudiences: (p) => ({content: contentRef(p.content), audienceIds: ids(p.audienceIds, 'audienceIds')}),
   setRunning: (p) => ({content: contentRef(p.content), running: bool(p.running), confirmConflicts: bool(p.confirmConflicts)}),
-  setRoute: (p) => ({content: contentRef(p.content), route: str(p.route, 'route', {max: 1000})}),
+  targetPage: (p) => ({content: contentRef(p.content)}),
+  checkLive: (p) => ({flagKey: fxKey(p.flagKey, 'flagKey'), ruleKey: fxKey(p.ruleKey, 'ruleKey')}),
   linkExisting: (p) => ({
     content: contentRef(p.content),
     displayName: str(p.displayName, 'displayName', {optional: true}),

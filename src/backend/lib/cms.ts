@@ -1,5 +1,8 @@
+import {logger, storage} from '@zaiusinc/app-sdk';
+
 import type {CmsVariation} from '../../shared/types';
 import {ApiError, requestJson} from './http';
+import {cachedRead, clearScope} from './readCache';
 
 const CMS_API = 'https://api.cms.optimizely.com';
 const PAGE_SIZE = 100;
@@ -43,8 +46,46 @@ export interface CmsItem {
   locales?: string[];
 }
 
-// Module scope survives warm invocations of the function.
-let tokenCache: {clientId: string; token: string; expiresAt: number} | null = null;
+interface CachedToken {
+  clientId: string;
+  token: string;
+  expiresAt: number;
+}
+
+// The CMS token endpoint rate-limits hard: it answered 429 to the panel on joshCMS
+// (2026-11-30), because every cold function instance, and every call of a panel load
+// that ran in parallel, fetched a token of its own. So one token is shared: in module
+// scope for warm invocations, in the install's secrets store across instances, and
+// concurrent callers wait for a single fetch.
+const SHARED_TOKEN_KEY = 'cms_token';
+let tokenCache: CachedToken | null = null;
+let tokenInFlight: {clientId: string; promise: Promise<string>} | null = null;
+
+/** Tests only: what a cold instance starts with. */
+export function forgetLocalToken(): void {
+  tokenCache = null;
+  tokenInFlight = null;
+}
+
+async function readSharedToken(): Promise<CachedToken | null> {
+  try {
+    const stored = await storage.secrets.get<{clientId?: string; token?: string; expiresAt?: number}>(SHARED_TOKEN_KEY);
+    return stored?.clientId && stored.token && stored.expiresAt
+      ? {clientId: stored.clientId, token: stored.token, expiresAt: stored.expiresAt}
+      : null;
+  } catch {
+    // Throws on an install that never stored it.
+    return null;
+  }
+}
+
+async function writeSharedToken(token: CachedToken | null): Promise<void> {
+  try {
+    await storage.secrets.put(SHARED_TOKEN_KEY, token ? {...token} : {});
+  } catch (error) {
+    logger.warn('Could not share the CMS token', error);
+  }
+}
 
 export class CmsClient {
   private readonly cfg: CmsConfig;
@@ -53,11 +94,45 @@ export class CmsClient {
     this.cfg = cfg;
   }
 
-  /** `fresh` skips the cache, so checking a new secret for a cached client ID really checks it. */
+  /**
+   * A token for this client, shared as described above. `fresh` skips every cache and
+   * shares nothing, so checking a new secret for a cached client ID really checks it.
+   */
   public async token(fresh = false): Promise<string> {
-    if (!fresh && tokenCache && tokenCache.clientId === this.cfg.clientId && tokenCache.expiresAt > Date.now() + EXPIRY_BUFFER_MS) {
-      return tokenCache.token;
+    const {clientId} = this.cfg;
+    const usable = (t: CachedToken | null): t is CachedToken =>
+      Boolean(t && t.clientId === clientId && t.expiresAt > Date.now() + EXPIRY_BUFFER_MS);
+    if (fresh) return (await this.fetchToken()).token;
+    if (usable(tokenCache)) return tokenCache.token;
+    if (tokenInFlight?.clientId === clientId) return tokenInFlight.promise;
+
+    const promise = (async () => {
+      const shared = await readSharedToken();
+      if (usable(shared)) {
+        tokenCache = shared;
+        return shared.token;
+      }
+      const fetched = await this.fetchToken();
+      tokenCache = fetched;
+      await writeSharedToken(fetched);
+      return fetched.token;
+    })();
+    tokenInFlight = {clientId, promise};
+    try {
+      return await promise;
+    } finally {
+      if (tokenInFlight?.promise === promise) tokenInFlight = null;
     }
+  }
+
+  /** Forgets a token the CMS no longer accepts (a rotated or deleted client). */
+  private async dropToken(): Promise<void> {
+    if (tokenCache?.clientId !== this.cfg.clientId) return;
+    tokenCache = null;
+    await writeSharedToken(null);
+  }
+
+  private async fetchToken(): Promise<CachedToken> {
     const body = await requestJson<{access_token: string; expires_in: number}>('cms', 'CMS token', `${CMS_API}/oauth/token`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
@@ -68,24 +143,36 @@ export class CmsClient {
       }),
     });
     if (!body?.access_token) throw new ApiError(502, 'cms_unavailable', 'CMS token: no access_token in response');
-    tokenCache = {clientId: this.cfg.clientId, token: body.access_token, expiresAt: Date.now() + body.expires_in * 1000};
-    return body.access_token;
+    return {clientId: this.cfg.clientId, token: body.access_token, expiresAt: Date.now() + body.expires_in * 1000};
   }
 
-  private async get<T>(label: string, path: string): Promise<T | null> {
-    return this.send<T>(label, path);
+  // Reads of content and its versions are cached briefly (readCache.ts); a write clears them.
+  private get cacheScope() {
+    return `cms:${this.cfg.clientId}`;
+  }
+
+  /** `cache` only for reads nothing waits on: the publish check reads a version back on purpose. */
+  private async get<T>(label: string, path: string, {cache = false} = {}): Promise<T | null> {
+    return cache ? cachedRead(this.cacheScope, path, () => this.send<T>(label, path)) : this.send<T>(label, path);
   }
 
   private async send<T>(label: string, path: string, init: RequestInit = {}): Promise<T | null> {
-    return requestJson<T>('cms', label, `${CMS_API}${path}`, {
-      ...init,
-      headers: {Authorization: `Bearer ${await this.token()}`, ...init.headers},
-    });
+    try {
+      return await requestJson<T>('cms', label, `${CMS_API}${path}`, {
+        ...init,
+        headers: {Authorization: `Bearer ${await this.token()}`, ...init.headers},
+      });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) await this.dropToken();
+      throw error;
+    } finally {
+      if (init.method && init.method !== 'GET') clearScope(this.cacheScope);
+    }
   }
 
   public async getItem(key: string): Promise<CmsItem | null> {
     try {
-      return await this.get<CmsItem>('Get content', `/v1/content/${key}`);
+      return await this.get<CmsItem>('Get content', `/v1/content/${key}`, {cache: true});
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) return null;
       throw error;
@@ -103,6 +190,7 @@ export class CmsClient {
       const page = await this.get<{items?: CmsVersion[]}>(
         'List versions',
         `/v1/content/${key}/locales/${encodeURIComponent(locale)}?pageSize=${PAGE_SIZE}&pageIndex=${pageIndex}`,
+        {cache: true},
       );
       const items = page?.items ?? [];
       versions.push(...items);

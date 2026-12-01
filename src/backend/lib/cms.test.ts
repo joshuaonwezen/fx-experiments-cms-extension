@@ -1,6 +1,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
-import {CmsClient} from './cms';
+import {CmsClient, forgetLocalToken} from './cms';
+import {clearAll} from './readCache';
 
 const KEY = '0123456789abcdef0123456789abcdef';
 
@@ -28,6 +29,8 @@ const version = (status: string) => [200, {key: KEY, version: '7', locale: 'en',
 describe('CmsClient.publishVersion', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    forgetLocalToken();
+    clearAll();
   });
 
   it('re-reads the status after publishing', async () => {

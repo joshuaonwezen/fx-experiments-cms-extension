@@ -17,6 +17,9 @@ const audienceIds = (process.env.FX_LIVE_AUDIENCE_IDS ?? '').split(',').map(Numb
 const FLAG = `cms_ext_smoke_${Date.now().toString(36)}`;
 const RULE = `${FLAG}_experiment`;
 const DELIVERY = `${FLAG}_winner`;
+// A content target no site has (an all-zero key on a host that doesn't exist), so nothing is served.
+const SCRATCH = '00000000000000000000000000000000:en@fx-ext-smoke.invalid';
+const SCRATCH_2 = '00000000000000000000000000000000:en@fx-ext-smoke-2.invalid';
 
 describe.runIf(live)('FX lifecycle (live)', () => {
   const fx = new FxClient({token, projectId, environmentKey: 'production', sdkKey: ''});
@@ -34,10 +37,10 @@ describe.runIf(live)('FX lifecycle (live)', () => {
     expect((await fx.getFlag(FLAG))?.archived).toBe(true);
   });
 
-  it('runs create → variations → rule → metrics → re-split → traffic → audience → route → start → deliver → pause', async () => {
+  it('runs create → variations → rule → metrics → re-split → traffic → audience → target → start → deliver → pause', async () => {
     expect(await fx.getFlag(FLAG)).toBeNull();
 
-    const flag = await fx.createFlag(FLAG, 'CMS ext smoke', 'Throwaway flag from fx.live.test.ts', '/fx-ext-smoke', DEFAULT_PROFILE);
+    const flag = await fx.createFlag(FLAG, 'CMS ext smoke', 'Throwaway flag from fx.live.test.ts', SCRATCH, DEFAULT_PROFILE);
     expect(flag.key).toBe(FLAG);
     console.log('variable_definitions', JSON.stringify((await fx.getFlag(FLAG))?.variable_definitions));
 
@@ -96,10 +99,10 @@ describe.runIf(live)('FX lifecycle (live)', () => {
     ruleset = await fx.setRuleAudiences(FLAG, RULE, []);
     console.log('audience_conditions after clear', JSON.stringify(ruleset.rules[RULE].audience_conditions));
 
-    await fx.setRouteDefault(FLAG, DEFAULT_PROFILE.routeVariable, '/fx-ext-smoke-2');
+    await fx.setStringDefault((await fx.getFlag(FLAG))!, DEFAULT_PROFILE.contentVariable, SCRATCH_2);
     const routed = await fx.getFlag(FLAG);
-    console.log('route after update', routed?.variable_definitions?.cms_route?.default_value);
-    expect(routed?.variable_definitions?.cms_route?.default_value).toBe('/fx-ext-smoke-2');
+    console.log('target after update', routed?.variable_definitions?.cms_content?.default_value);
+    expect(routed?.variable_definitions?.cms_content?.default_value).toBe(SCRATCH_2);
 
     ruleset = await fx.setRuleRunning(FLAG, RULE, true);
     console.log('after start: ruleset.enabled', ruleset.enabled, 'rule', ruleset.rules[RULE].enabled, ruleset.rules[RULE].status);
@@ -115,8 +118,8 @@ describe.runIf(live)('FX lifecycle (live)', () => {
     );
     console.log('summary', JSON.stringify(started));
     expect(started.running).toBe(true);
-    expect(started.route).toBe('/fx-ext-smoke-2');
-    expect(started.routePerVariation).toBe(false);
+    expect(started.target).toEqual({content: SCRATCH_2, route: ''});
+    expect(started.targetPerVariation).toBe(false);
     expect(ruleset.rule_priorities ?? []).toContain(RULE);
 
     ruleset = await fx.setRuleRunning(FLAG, RULE, false);

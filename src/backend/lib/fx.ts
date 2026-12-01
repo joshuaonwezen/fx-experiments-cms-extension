@@ -1,8 +1,12 @@
+import {createHash} from 'node:crypto';
+
 import {FULL_TRAFFIC, FX_APP_BASE} from '../../shared/constants';
 import type {Arm} from '../../shared/experiment';
 import type {SiteProfile} from '../../shared/profile';
+import type {RuleTarget} from '../../shared/target';
 import type {FxEvent, RuleSummary, RunningExperiment} from '../../shared/types';
 import {ApiError, requestJson} from './http';
+import {cachedRead, clearScope} from './readCache';
 import type {RawResults} from './results';
 
 const FLAGS_API = 'https://api.optimizely.com/flags/v1';
@@ -110,15 +114,24 @@ export class FxClient {
     return environmentKey === this.cfg.environmentKey ? this : new FxClient({...this.cfg, environmentKey});
   }
 
+  // Reads are cached briefly per token and project (readCache.ts); a write clears them.
+  private get cacheScope() {
+    const token = createHash('sha256').update(this.cfg.token).digest('hex').slice(0, 16);
+    return `fx:${this.cfg.projectId}:${token}`;
+  }
+
   private request<T>(label: string, url: string, init: RequestInit = {}) {
-    return requestJson<T>('fx', label, url, {
-      ...init,
-      headers: {
-        'Authorization': `Bearer ${this.cfg.token}`,
-        'Content-Type': 'application/json',
-        ...init.headers,
-      },
-    });
+    const send = () =>
+      requestJson<T>('fx', label, url, {
+        ...init,
+        headers: {
+          'Authorization': `Bearer ${this.cfg.token}`,
+          'Content-Type': 'application/json',
+          ...init.headers,
+        },
+      });
+    if (!init.method || init.method === 'GET') return cachedRead(this.cacheScope, url, send);
+    return send().finally(() => clearScope(this.cacheScope));
   }
 
   private get flagsBase() {
@@ -160,18 +173,18 @@ export class FxClient {
   }
 
   /**
-   * Creates a flag whose variable DEFAULTS mark it as CMS-driven for `route`. Defaults,
-   * not per-variation values, so a variation someone later adds in the FX UI is still
-   * picked up by the site's middleware (the existing `homepage` flag works the same way).
+   * Creates a flag whose variable DEFAULTS mark it as CMS-driven and name its page
+   * (`content`, `key:locale@host` entries). Defaults, not per-variation values, so a
+   * variation someone later adds in the FX UI is still picked up by the site's middleware.
    */
   public async createFlag(
     flagKey: string,
     name: string,
     description: string,
-    route: string,
+    content: string,
     profile: SiteProfile,
   ): Promise<FxFlag> {
-    const {markerVariable, routeVariable} = profile;
+    const {markerVariable, contentVariable} = profile;
     const flag = await this.request<FxFlag>('Create flag', `${this.flagsBase}/flags`, {
       method: 'POST',
       body: JSON.stringify({
@@ -180,21 +193,25 @@ export class FxClient {
         description,
         variable_definitions: {
           [markerVariable]: {key: markerVariable, type: 'boolean', default_value: 'true'},
-          [routeVariable]: {key: routeVariable, type: 'string', default_value: route},
+          [contentVariable]: {key: contentVariable, type: 'string', default_value: content},
         },
       }),
     });
     return flag as FxFlag;
   }
 
-  /** Points the flag at a new route by replacing the route variable's default. */
-  public async setRouteDefault(flagKey: string, routeVariable: string, route: string): Promise<void> {
-    await this.request('Update flag route', `${this.flagsBase}/flags`, {
+  /**
+   * Sets a string variable's default, adding the variable when the flag doesn't have it
+   * (a flag made before content targets). FX then gives every variation that default.
+   */
+  public async setStringDefault(flag: FxFlag, variable: string, value: string): Promise<void> {
+    const op = flag.variable_definitions?.[variable]
+      ? {op: 'replace', path: `/${flag.key}/variable_definitions/${variable}/default_value`, value}
+      : {op: 'add', path: `/${flag.key}/variable_definitions/${variable}`, value: {key: variable, type: 'string', default_value: value}};
+    await this.request('Update flag target', `${this.flagsBase}/flags`, {
       method: 'PATCH',
       headers: {'Content-Type': 'application/json-patch+json'},
-      body: JSON.stringify([
-        {op: 'replace', path: `/${flagKey}/variable_definitions/${routeVariable}/default_value`, value: route},
-      ]),
+      body: JSON.stringify([op]),
     });
   }
 
@@ -436,7 +453,10 @@ export function runningCmsExperiments(
         ruleKey: rule.key,
         ruleName: rule.name || rule.key,
         kind: EXPERIMENT_RULE_TYPES.has(rule.type) ? ('experiment' as const) : ('delivery' as const),
-        route: flag.variable_definitions?.[profile.routeVariable]?.default_value ?? '',
+        target: {
+          content: flag.variable_definitions?.[profile.contentVariable]?.default_value ?? '',
+          route: flag.variable_definitions?.[profile.routeVariable]?.default_value ?? '',
+        },
         variations: [],
         flagUrl: flagUrl(flag.key),
       }));
@@ -444,27 +464,43 @@ export function runningCmsExperiments(
 }
 
 /**
- * The route the site applies `armKeys` on: each arm's override of the route variable, or
- * the default. A blank value anywhere means every route.
+ * One variable's value across `armKeys`: each arm's override, or the default. The union of
+ * the non-blank values, and whether any arm overrides the default.
  */
-export function effectiveRoute(
+function effectiveValue(
   flag: FxFlag,
   variations: FxVariation[],
   armKeys: string[],
-  routeVariable: string,
-): {route: string; perVariation: boolean} {
-  const fallback = flag.variable_definitions?.[routeVariable]?.default_value ?? '';
+  variable: string,
+): {value: string; perVariation: boolean} {
+  const fallback = (flag.variable_definitions?.[variable]?.default_value ?? '').trim();
   let perVariation = false;
-  const routes = armKeys.map((key) => {
-    const own = variations.find((v) => v.key === key)?.variables?.[routeVariable];
+  const values = armKeys.map((key) => {
+    const own = variations.find((v) => v.key === key)?.variables?.[variable];
     if (own && own.is_default === false) {
       perVariation = true;
       return own.value.trim();
     }
-    return fallback.trim();
+    return fallback;
   });
-  const unique = [...new Set(routes.length > 0 ? routes : [fallback.trim()])];
-  return {route: unique.includes('') ? '' : unique.join(', '), perVariation};
+  const unique = [...new Set((values.length > 0 ? values : [fallback]).filter(Boolean))];
+  return {value: unique.join(', '), perVariation};
+}
+
+/** The page(s) the site applies `armKeys` on: the content target, and the legacy route. */
+export function effectiveTarget(
+  flag: FxFlag,
+  variations: FxVariation[],
+  armKeys: string[],
+  profile: SiteProfile,
+): {target: RuleTarget; perVariation: boolean} {
+  const content = effectiveValue(flag, variations, armKeys, profile.contentVariable);
+  const route = effectiveValue(flag, variations, armKeys, profile.routeVariable);
+  return {
+    target: {content: content.value, route: route.value},
+    // The route counts only where it is still what the site reads.
+    perVariation: content.perVariation || (!content.value && route.perVariation),
+  };
 }
 
 /** The UI-facing view of one rule. */
@@ -487,11 +523,11 @@ export function summarizeRule(
   variations.sort((a, b) =>
     a.key === profile.controlKey ? -1 : b.key === profile.controlKey ? 1 : a.key.localeCompare(b.key),
   );
-  const {route, perVariation} = effectiveRoute(
+  const {target, perVariation} = effectiveTarget(
     flag,
     flagVariations,
     variations.map((v) => v.key).filter((k) => k !== 'off'),
-    profile.routeVariable,
+    profile,
   );
   return {
     flagKey: flag.key,
@@ -504,8 +540,8 @@ export function summarizeRule(
     variations,
     metrics: (rule.metrics ?? []).map((m) => ({eventId: m.event_id, title: m.display_title ?? String(m.event_id)})),
     audienceIds: audienceIdsOf(rule.audience_conditions),
-    route,
-    routePerVariation: perVariation,
+    target,
+    targetPerVariation: perVariation,
     resultsUrl: rule.fetch_results_ui_url ?? null,
     experimentId: rule.layer_experiment_id ? String(rule.layer_experiment_id) : null,
     flagUrl,

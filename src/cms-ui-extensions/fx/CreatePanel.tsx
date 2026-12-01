@@ -11,8 +11,9 @@ import {
   Switch,
   Text,
 } from '@optiaxiom/react';
-import {experimentKeys, flagKeyProblem, routeProblem, splitTraffic, uncoveredPaths, withPaths} from '@shared/experiment';
+import {experimentKeys, flagKeyProblem, splitTraffic} from '@shared/experiment';
 import {blockers, readiness} from '@shared/readiness';
+import {entryPage} from '@shared/target';
 import {useEffect, useState} from 'react';
 
 import {AudiencePicker} from '../common/AudiencePicker';
@@ -33,7 +34,6 @@ export function CreatePanel(props: PanelProps) {
 
   const [flagKey, setFlagKey] = useState(status.content.suggestedFlagKey);
   const [flagName, setFlagName] = useState(status.content.displayName);
-  const [route, setRoute] = useState(status.content.suggestedRoute);
   const [chosen, setChosen] = useState<string[]>(valid.map((v) => v.name));
   const [traffic, setTraffic] = useState('100');
   const [eventIds, setEventIds] = useState<number[]>([]);
@@ -50,10 +50,8 @@ export function CreatePanel(props: PanelProps) {
   }, [loadEvents, loadAudiences]);
 
   const flagError = flagKeyProblem(flagKey, profile);
-  const routeError = routeProblem(route);
-  const missingPaths = routeError ? [] : uncoveredPaths(route, status.content.visitorPaths);
   // Advanced opens itself when something in it needs attention (and stays open).
-  const advancedNeeded = Boolean(flagError || routeError || missingPaths.length > 0);
+  const advancedNeeded = Boolean(flagError);
   useEffect(() => {
     if (advancedNeeded) setAdvancedOpen(true);
   }, [advancedNeeded]);
@@ -88,14 +86,16 @@ export function CreatePanel(props: PanelProps) {
     arms: chosen,
     cmsVariations: status.cmsVariations,
     metricCount: eventIds.length,
-    route: routeError ? '' : route,
+    // A new flag targets this page by its content key.
+    target: {content: status.content.target, route: ''},
+    page: entryPage(status.content.target),
     visitorPaths: status.content.visitorPaths,
     running: status.runningExperiments,
     profile,
   });
   const blocked = blockers(items);
   const clashing = items.some((i) => i.key === 'clash' && !i.ok && status.runningExperiments !== null);
-  const canSubmit = !flagError && !routeError && !trafficError && chosen.length > 0 && !busy && !(start && blocked.length);
+  const canSubmit = !flagError && !trafficError && chosen.length > 0 && !busy && !(start && blocked.length);
   const arms = splitTraffic(experimentKeys(chosen, profile.controlKey));
 
   const toggle = (name: string) =>
@@ -111,7 +111,6 @@ export function CreatePanel(props: PanelProps) {
           displayName: status.content.displayName,
           flagKey,
           flagName,
-          route,
           variations: chosen,
           eventIds,
           audienceIds,
@@ -192,7 +191,7 @@ export function CreatePanel(props: PanelProps) {
       <Disclosure onOpenChange={setAdvancedOpen} open={advancedOpen}>
         <DisclosureTrigger>
           <Text fontSize="sm" fontWeight="600">
-            Advanced: flag and URLs
+            Advanced: flag
           </Text>
         </DisclosureTrigger>
         <DisclosureContent>
@@ -203,14 +202,16 @@ export function CreatePanel(props: PanelProps) {
             <Field label="Flag name">
               <Input onChange={(e) => setFlagName(e.target.value)} value={flagName} />
             </Field>
-            <Field
-              description="The URLs the test runs on. Comma-separate several; /section/* covers a whole section."
-              error={routeError}
-              label="Route"
-              required
-            >
-              <Input onChange={(e) => setRoute(e.target.value)} placeholder="/savings" value={route} />
-            </Field>
+            <Group flexDirection="column" gap="4">
+              <Text fontSize="sm" fontWeight="600">
+                Page
+              </Text>
+              <Code wrap>{status.content.target}</Code>
+              <Text color="fg.secondary" fontSize="sm">
+                The flag names this page by its content key ({profile.contentVariable}), so the test follows the page
+                to every URL it has, and a new URL can&apos;t drop it.
+              </Text>
+            </Group>
           </Group>
         </DisclosureContent>
       </Disclosure>
@@ -221,10 +222,7 @@ export function CreatePanel(props: PanelProps) {
           <span>Before it starts</span>
           <span className="ui-faint ui-small">{blocked.length === 0 ? 'ready' : `${blocked.length} to fix`}</span>
         </div>
-        <ReadinessChecklist
-          items={items}
-          onFixRoute={missingPaths.length > 0 ? () => setRoute(withPaths(route, status.content.visitorPaths)) : undefined}
-        />
+        <ReadinessChecklist items={items} />
       </div>
       <Switch checked={start} disabled={blocked.length > 0} onCheckedChange={setStart}>
         Start the experiment now

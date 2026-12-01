@@ -93,20 +93,8 @@ export function experimentKeys(variationNames: string[], controlKey: string): st
   return [controlKey, ...variationNames.filter((n) => n !== controlKey)];
 }
 
-const MAX_ROUTE_LENGTH = 1000;
-
-/** Why `route` can't be a route variable value, or null. Mirrors routeMatches() in the site's middleware. */
-export function routeProblem(route: string): string | null {
-  if (route.length > MAX_ROUTE_LENGTH) return `Keep it under ${MAX_ROUTE_LENGTH} characters.`;
-  const entries = route.split(',').map((e) => e.trim());
-  if (!route.trim() || entries.some((e) => !e)) return 'Required (e.g. /savings, /products/*).';
-  if (entries.some((e) => !e.startsWith('/'))) return 'Each route must start with "/".';
-  if (entries.some((e) => /\s/.test(e))) return 'Routes cannot contain spaces.';
-  if (entries.some((e) => e.includes('*') && !e.endsWith('/*'))) return 'Wildcards are only supported as a trailing "/*".';
-  return null;
-}
-
-/** One route entry, the way the site's routeMatches() reads it. */
+// Legacy route matching: the site reads a flag's route only when it has no content
+// target (see ./target). One route entry, the way the site's routeMatches() reads it.
 type RouteEntry = {kind: 'all'} | {kind: 'exact'; path: string} | {kind: 'prefix'; path: string};
 
 const stripSlash = (p: string) => p.replace(/\/+$/, '') || '/';
@@ -129,25 +117,7 @@ function underPrefix(path: string, prefix: string): boolean {
   return prefix === '/' || path === prefix || path.startsWith(`${prefix}/`);
 }
 
-function entriesOverlap(a: RouteEntry, b: RouteEntry): boolean {
-  if (a.kind === 'all' || b.kind === 'all') return true;
-  if (a.kind === 'exact' && b.kind === 'exact') return a.path === b.path;
-  if (a.kind === 'exact') return underPrefix(a.path, b.path);
-  if (b.kind === 'exact') return underPrefix(b.path, a.path);
-  return underPrefix(a.path, b.path) || underPrefix(b.path, a.path);
-}
-
-/**
- * Whether some path is covered by both route values, i.e. the site would put a
- * visitor into both flags on the same page.
- */
-export function routesOverlap(a: string, b: string): boolean {
-  const left = routeEntries(a);
-  const right = routeEntries(b);
-  return left.some((x) => right.some((y) => entriesOverlap(x, y)));
-}
-
-/** Whether the site applies a flag with this route on `path` (the raw request path). */
+/** Whether a flag's legacy route covers `path` (the raw request path). An empty route covers every path. */
 export function routeCovers(route: string, path: string): boolean {
   const target = stripSlash(path);
   return routeEntries(route).some((e) =>
@@ -158,7 +128,7 @@ export function routeCovers(route: string, path: string): boolean {
 /**
  * The paths visitors request this page on. The CMS's public URL is a starting point
  * only: sites differ on whether default-language URLs carry the locale prefix, and the
- * site's router compares the raw request path, so a route built from the wrong form
+ * site's router compares the raw request path, so a legacy route built from the wrong form
  * never applies. The page's primary language gets both forms (a form the site doesn't
  * use costs nothing); other languages keep the form the CMS reports, so a translation's
  * test never lands on a default-language page with the same slug.
@@ -179,23 +149,6 @@ export function visitorPaths(publicUrl: string | undefined, locale: string, prim
   const bare = prefixed ? `/${segments.slice(1).join('/')}` : path;
   const withPrefix = `/${prefixed ? segments[0] : locale.toLowerCase()}${bare === '/' ? '' : bare}`;
   return [bare, withPrefix];
-}
-
-/** The route suggested for a new experiment on this page. */
-export function defaultRoute(publicUrl: string | undefined, locale: string, primaryLocale: string): string {
-  return visitorPaths(publicUrl, locale, primaryLocale).join(', ');
-}
-
-/** The visitor paths `route` does not cover. */
-export function uncoveredPaths(route: string, paths: string[]): string[] {
-  return paths.filter((p) => !routeCovers(route, p));
-}
-
-/** `route` extended with whichever of `paths` it doesn't cover yet. */
-export function withPaths(route: string, paths: string[]): string {
-  const missing = uncoveredPaths(route, paths);
-  if (missing.length === 0) return route;
-  return [route.trim(), ...missing].filter(Boolean).join(', ');
 }
 
 /** A URL that shows `variation` on the live site, or null when the site has no preview path. */

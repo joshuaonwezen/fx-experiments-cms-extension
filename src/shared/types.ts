@@ -2,6 +2,7 @@
 // {action, params}; the function answers with an Envelope.
 
 import type {SiteProfile} from './profile';
+import type {RuleTarget} from './target';
 
 export type Envelope<T> =
   | {ok: true; result: T}
@@ -88,7 +89,10 @@ export interface ExperimentLink {
   flagKey: string;
   ruleKey: string;
   environmentKey: string;
-  route: string;
+  /** The content target the flag had when linked; informational, the flag stays the authority. */
+  content?: string;
+  /** Legacy: links saved before content targets recorded the route instead. */
+  route?: string;
   displayName: string;
   createdAt: string;
   conclusion?: Conclusion;
@@ -107,13 +111,10 @@ export interface RuleSummary {
   variations: Array<{key: string; name: string; percent: number}>;
   metrics: MetricSummary[];
   audienceIds: number[];
-  /**
-   * The route the site applies the flag on: the route variable's value, including any
-   * per-variation override. '' covers every route.
-   */
-  route: string;
-  /** Some variations override the route variable, so editing the default would not move them. */
-  routePerVariation: boolean;
+  /** The page(s) the site applies the flag on, including any per-variation override. */
+  target: RuleTarget;
+  /** Some variations override the target, so editing the default would not move them. */
+  targetPerVariation: boolean;
   resultsUrl: string | null;
   /** FX's experiment id for the rule (layer_experiment_id); null until the rule first starts. */
   experimentId: string | null;
@@ -122,7 +123,7 @@ export interface RuleSummary {
 
 /**
  * A live rule on another CMS-driven flag. The site buckets a visitor into every such
- * flag whose route covers the page, but the page shows one variation, so a second one
+ * flag that targets the page, but the page shows one variation, so a second one
  * muddies the experiment: another experiment, or a delivery (personalization) that
  * swaps the content for some visitors.
  */
@@ -132,8 +133,8 @@ export interface RunningExperiment {
   ruleKey: string;
   ruleName: string;
   kind: 'experiment' | 'delivery';
-  /** Route the rule's served variations apply on; '' covers every route. */
-  route: string;
+  /** The page(s) the rule's served variations apply on. */
+  target: RuleTarget;
   /** CMS variation keys the rule serves. */
   variations: string[];
   flagUrl: string;
@@ -164,8 +165,9 @@ export interface StatusResult {
     currentVariation: string | null;
     basePublished: boolean;
     suggestedFlagKey: string;
-    suggestedRoute: string;
-    /** The paths visitors request this page on (per the site profile). */
+    /** This page as a content-variable entry (`key:locale@host`): what a new flag targets. */
+    target: string;
+    /** The paths visitors request this page on; a legacy route is checked against them. */
     visitorPaths: string[];
   };
   cmsVariations: CmsVariation[];
@@ -176,7 +178,7 @@ export interface StatusResult {
   diff: VariationDiff;
   /**
    * Live rules on other CMS flags (this page's own A/B rule excluded), whatever their
-   * route; the UI filters them by the route in play. Null when FX couldn't be checked.
+   * target; the UI keeps the ones that reach this page. Null when FX couldn't be checked.
    */
   runningExperiments: RunningExperiment[] | null;
   /** Whether the site's datafile already serves the linked rule; null when there's no SDK key to check. */
@@ -201,13 +203,12 @@ export interface CreateExperimentParams {
   displayName: string;
   flagKey: string;
   flagName: string;
-  route: string;
   variations: string[];
   eventIds: number[];
   audienceIds: number[];
   trafficPercent: number;
   start: boolean;
-  /** Start even when another experiment runs on an overlapping route. */
+  /** Start even when another experiment or delivery also changes this page. */
   confirmConflicts?: boolean;
 }
 
@@ -276,7 +277,8 @@ export type ActionParams = {
   setTraffic: {content: ContentRef; trafficPercent: number};
   setAudiences: {content: ContentRef; audienceIds: number[]};
   setRunning: {content: ContentRef; running: boolean; confirmConflicts?: boolean};
-  setRoute: {content: ContentRef; route: string};
+  targetPage: {content: ContentRef};
+  checkLive: {flagKey: string; ruleKey: string};
   linkExisting: {content: ContentRef; displayName: string; flagKey: string; ruleKey?: string};
   unlink: {content: ContentRef; confirmRunning?: boolean};
   endExperiment: {content: ContentRef; winner: string | null; shipVia: ShipVia | null};
@@ -302,7 +304,9 @@ export type ActionResults = {
   setTraffic: StatusResult;
   setAudiences: StatusResult;
   setRunning: StatusResult;
-  setRoute: StatusResult;
+  targetPage: StatusResult;
+  /** Null when there's no SDK key to check the site's datafile with. */
+  checkLive: {live: boolean | null};
   linkExisting: StatusResult;
   unlink: StatusResult;
   endExperiment: StatusResult;

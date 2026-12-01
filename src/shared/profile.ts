@@ -5,7 +5,9 @@
 export interface SiteProfile {
   /** Boolean flag variable that marks a flag as driving CMS content. */
   markerVariable: string;
-  /** String flag variable holding the route(s) the site applies the flag on. */
+  /** String flag variable naming the CMS page(s) the flag changes: `key:locale@host` entries. */
+  contentVariable: string;
+  /** Legacy string flag variable with route(s); the site reads it only when a flag has no content target. */
   routeVariable: string;
   /** FX variation that serves the page's original (base) content. */
   controlKey: string;
@@ -24,6 +26,7 @@ export interface SiteProfile {
 
 export const DEFAULT_PROFILE: SiteProfile = {
   markerVariable: 'cms_flag',
+  contentVariable: 'cms_content',
   routeVariable: 'cms_route',
   controlKey: 'control',
   reservedFlagKeys: ['wx'],

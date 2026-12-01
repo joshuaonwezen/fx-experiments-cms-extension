@@ -3,7 +3,6 @@ import {describe, expect, it} from 'vitest';
 import {
   addArms,
   defaultFlagKey,
-  defaultRoute,
   experimentKeys,
   flagKeyProblem,
   normalizeKey,
@@ -11,13 +10,9 @@ import {
   previewUrl,
   removeArms,
   routeCovers,
-  routeProblem,
-  routesOverlap,
   splitTraffic,
-  uncoveredPaths,
   variationNameProblem,
   visitorPaths,
-  withPaths,
 } from './experiment';
 import {DEFAULT_PROFILE as P} from './profile';
 
@@ -92,32 +87,12 @@ describe('experimentKeys', () => {
   });
 });
 
-describe('routeProblem', () => {
-  it('accepts what middleware routeMatches() understands', () => {
-    for (const r of ['/', '/savings', '/products/*', '/*', '/a, /b/*']) expect(routeProblem(r)).toBeNull();
-  });
-
-  it('rejects empty, relative and mid-path wildcards', () => {
-    expect(routeProblem('')).toMatch(/Required/);
-    expect(routeProblem('/a,')).toMatch(/Required/);
-    expect(routeProblem('savings')).toMatch(/start with/);
-    expect(routeProblem('/a*b')).toMatch(/trailing/);
-  });
-});
-
 describe('defaults', () => {
   it('slugs the page name into a cms_ flag key', () => {
     expect(defaultFlagKey('Homepage – Business', 'abc')).toBe('cms_homepage_business');
     expect(defaultFlagKey('Crème brûlée', 'abc')).toBe('cms_creme_brulee');
     expect(defaultFlagKey('', 'abc12345')).toBe('cms_abc12345');
     expect(defaultFlagKey('x'.repeat(100), 'abc').length).toBeLessThanOrEqual(64);
-  });
-
-  it('turns a public URL into the routes visitors request', () => {
-    expect(defaultRoute('https://site.example/savings/', 'en', 'en')).toBe('/savings, /en/savings');
-    expect(defaultRoute('https://site.example/', 'en', 'en')).toBe('/, /en');
-    expect(defaultRoute('/investments/', 'nl', 'en')).toBe('/investments');
-    expect(defaultRoute(undefined, 'en', 'en')).toBe('');
   });
 
   it('parses audience ids leniently', () => {
@@ -127,32 +102,6 @@ describe('defaults', () => {
 
   it('normalizes content keys with or without dashes', () => {
     expect(normalizeKey('0F8E2D6C-4b1a-49e7-a3c5-d7f9b2e4c6a8')).toBe('0f8e2d6c4b1a49e7a3c5d7f9b2e4c6a8');
-  });
-});
-
-describe('routesOverlap', () => {
-  it('matches exact routes, ignoring a trailing slash', () => {
-    expect(routesOverlap('/savings', '/savings/')).toBe(true);
-    expect(routesOverlap('/savings', '/mortgages')).toBe(false);
-    expect(routesOverlap('/', '/savings')).toBe(false);
-  });
-
-  it('treats an empty route and /* as every route', () => {
-    expect(routesOverlap('', '/savings')).toBe(true);
-    expect(routesOverlap('/*', '/anything/deep')).toBe(true);
-  });
-
-  it('matches prefixes against exact routes and other prefixes', () => {
-    expect(routesOverlap('/products/*', '/products')).toBe(true);
-    expect(routesOverlap('/products/*', '/products/loans')).toBe(true);
-    expect(routesOverlap('/products/*', '/productsx')).toBe(false);
-    expect(routesOverlap('/products/*', '/products/loans/*')).toBe(true);
-    expect(routesOverlap('/products/*', '/savings/*')).toBe(false);
-  });
-
-  it('overlaps when any comma-separated entry does', () => {
-    expect(routesOverlap('/a, /b', '/c, /b')).toBe(true);
-    expect(routesOverlap('/a, /b', '/c')).toBe(false);
   });
 });
 
@@ -238,13 +187,6 @@ describe('visitorPaths', () => {
   it('keeps translations as the CMS reports them', () => {
     // A bare /about here would also be the English page.
     expect(visitorPaths('https://site.example/nl/about/', 'nl', 'en')).toEqual(['/nl/about']);
-  });
-
-  it('lists the paths a route misses, and adds them', () => {
-    const paths = visitorPaths('https://site.example/en/personal-banking', 'en', 'en');
-    expect(uncoveredPaths('/en/personal-banking', paths)).toEqual(['/personal-banking']);
-    expect(withPaths('/en/personal-banking', paths)).toBe('/en/personal-banking, /personal-banking');
-    expect(withPaths('/*', paths)).toBe('/*');
   });
 });
 

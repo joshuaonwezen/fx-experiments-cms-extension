@@ -116,20 +116,38 @@ function FxExperiment({context}: {context: ExtensionContext}) {
 
   // A test that just started reaches the site with the next datafile (FX and its CDN
   // cache it for about a minute); check again until it is there, for up to five minutes.
+  // The check reads only the datafile; the full status (FX and CMS API calls, which are
+  // rate-limited) is read once, when the test is live.
   const waitingForSite = Boolean(status?.rule?.running && status.liveOnSite === false);
+  const flagKey = status?.link?.flagKey;
+  const ruleKey = status?.link?.ruleKey;
   const polls = useRef(0);
+  const [pollTick, setPollTick] = useState(0);
   useEffect(() => {
-    if (!waitingForSite) {
+    if (!waitingForSite || !flagKey || !ruleKey) {
       polls.current = 0;
       return undefined;
     }
     if (polls.current >= 15) return undefined;
+    let cancelled = false;
     const timer = setTimeout(() => {
       polls.current += 1;
-      onRefresh();
+      call(context, 'checkLive', {flagKey, ruleKey}).then(
+        ({live}) => {
+          if (cancelled) return;
+          if (live) onRefresh();
+          else setPollTick((n) => n + 1);
+        },
+        () => {
+          if (!cancelled) setPollTick((n) => n + 1);
+        },
+      );
     }, 20_000);
-    return () => clearTimeout(timer);
-  }, [waitingForSite, status, onRefresh]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [waitingForSite, flagKey, ruleKey, pollTick, context, onRefresh]);
 
   const editing = status?.content.currentVariation;
   // Between switching items and the new status arriving, `status` still describes the

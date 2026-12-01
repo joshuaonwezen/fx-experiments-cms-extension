@@ -9,8 +9,9 @@ import {
   Input,
   Text,
 } from '@optiaxiom/react';
-import {previewUrl, routeProblem, uncoveredPaths, withPaths} from '@shared/experiment';
+import {previewUrl} from '@shared/experiment';
 import {blockers, readiness} from '@shared/readiness';
+import {describeTarget, entryPage, reach} from '@shared/target';
 import type {ActionParams, StatusResult} from '@shared/types';
 import {useEffect, useState} from 'react';
 
@@ -60,14 +61,12 @@ export function LinkedPanel(props: PanelProps) {
   const [ending, setEnding] = useState(false);
   const [metricIds, setMetricIds] = useState<number[]>(savedMetrics);
   const [audienceIds, setAudienceIds] = useState<number[]>(savedAudiences);
-  const [routeDraft, setRouteDraft] = useState(rule?.route ?? link?.route ?? '');
   const [trafficDraft, setTrafficDraft] = useState(String(rule?.trafficPercent ?? 100));
 
   const metricsKey = savedMetrics.join(',');
   const audiencesKey = savedAudiences.join(',');
   useEffect(() => setMetricIds(metricsKey ? metricsKey.split(',').map(Number) : []), [metricsKey]);
   useEffect(() => setAudienceIds(audiencesKey ? audiencesKey.split(',').map(Number) : []), [audiencesKey]);
-  useEffect(() => setRouteDraft(rule?.route ?? link?.route ?? ''), [rule?.route, link?.route]);
   useEffect(() => setTrafficDraft(String(rule?.trafficPercent ?? 100)), [rule?.trafficPercent]);
   useEffect(() => {
     void loadEvents();
@@ -141,21 +140,21 @@ export function LinkedPanel(props: PanelProps) {
 
   const cmsStatus = new Map(status.cmsVariations.map((v) => [v.name, v.status]));
   const editing = status.content.currentVariation;
+  const page = entryPage(status.content.target);
+  const reached = reach(rule.target, page, status.content.visitorPaths);
   const items = readiness({
     basePublished: status.content.basePublished,
     arms: rule.variations.map((v) => v.key).filter((k) => k !== profile.controlKey && k !== 'off'),
     cmsVariations: status.cmsVariations,
     metricCount: rule.metrics.length,
-    route: rule.route,
+    target: rule.target,
+    page,
     visitorPaths: status.content.visitorPaths,
     running: status.runningExperiments,
     profile,
   });
   const blocked = blockers(items);
   const clashing = items.some((i) => i.key === 'clash' && !i.ok && status.runningExperiments !== null);
-  const missingPaths = uncoveredPaths(rule.route, status.content.visitorPaths);
-  const routeError = routeProblem(routeDraft);
-  const routeDirty = routeDraft !== rule.route;
   const metricsDirty = metricIds.join(',') !== metricsKey;
   const audiencesDirty = audienceIds.join(',') !== audiencesKey;
   const trafficN = Number(trafficDraft);
@@ -178,7 +177,7 @@ export function LinkedPanel(props: PanelProps) {
         </span>
         <span style={{fontSize: 13}}>
           {formatPercent(rule.trafficPercent)} of {audienceNames.length ? audienceNames.join(' or ') : 'all visitors'} on{' '}
-          <Code wrap>{rule.route || 'every page'}</Code>
+          {reached === 'content' ? 'this page' : reached === 'route' ? <Code wrap>{rule.target.route}</Code> : 'another page'}
         </span>
         {rule.running && status.liveOnSite === false && (
           <span className="ui-muted ui-small">Going live on the site, usually within a minute.</span>
@@ -217,13 +216,9 @@ export function LinkedPanel(props: PanelProps) {
             )}
           </div>
           <ReadinessChecklist
-            fixing={busy === 'setRoute'}
+            fixing={busy === 'targetPage'}
             items={items}
-            onFixRoute={
-              missingPaths.length > 0 && !rule.routePerVariation
-                ? () => void run('setRoute', {content: contentRef, route: withPaths(rule.route, status.content.visitorPaths)})
-                : undefined
-            }
+            onFixTarget={!rule.targetPerVariation ? () => void run('targetPage', {content: contentRef}) : undefined}
             onlyProblems={rule.running}
           />
         </div>
@@ -386,27 +381,17 @@ export function LinkedPanel(props: PanelProps) {
                 )}
               </Group>
 
-              <Field
-                description={
-                  rule.routePerVariation
-                    ? `This flag sets ${profile.routeVariable} per variation; change it in FX.`
-                    : `The URLs the test runs on (the flag's ${profile.routeVariable}).`
-                }
-                error={routeDirty ? routeError : null}
-                label="Route"
-              >
-                <Input disabled={rule.routePerVariation} onChange={(e) => setRouteDraft(e.target.value)} value={routeDraft} />
-              </Field>
-              {routeDirty && (
-                <Button
-                  disabled={Boolean(routeError)}
-                  loading={busy === 'setRoute'}
-                  onClick={() => void run('setRoute', {content: contentRef, route: routeDraft})}
-                  size="sm"
-                >
-                  Save route
-                </Button>
-              )}
+              <Group flexDirection="column" gap="4">
+                <Text fontSize="sm" fontWeight="600">
+                  Page
+                </Text>
+                <Code wrap>{describeTarget(rule.target)}</Code>
+                <Text color="fg.secondary" fontSize="sm">
+                  {rule.targetPerVariation
+                    ? `This flag sets ${profile.contentVariable} per variation; change it in FX.`
+                    : `The page(s) the test runs on, by content key (the flag's ${profile.contentVariable}).`}
+                </Text>
+              </Group>
             </Group>
           </DisclosureContent>
         </Disclosure>

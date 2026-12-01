@@ -17,7 +17,16 @@ export interface PanelProps {
 /** The actions that answer with a fresh StatusResult. */
 export type StatusAction = Exclude<
   ActionName,
-  'listEvents' | 'createEvent' | 'listExperiments' | 'listAudiences' | 'listCmsFlags' | 'forgetLink' | 'getResults'
+  | 'listEvents'
+  | 'createEvent'
+  | 'listExperiments'
+  | 'listAudiences'
+  | 'listCmsFlags'
+  | 'forgetLink'
+  | 'getResults'
+  | 'getSetup'
+  | 'saveSetup'
+  | 'checkLive'
 >;
 
 /** Runs one action and applies the status it returns (errors and confirmations are handled by the caller). */

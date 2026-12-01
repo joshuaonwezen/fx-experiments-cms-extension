@@ -2,15 +2,17 @@
 
 The extension creates Feature Experimentation (FX) flags whose variations are CMS variations of a page. It never configures your site. Instead, your site follows one convention, described on this page, and any site that does works with the extension. A walkthrough of a site built this way: [how the site side works](https://opti.joshuaonwezen.dev/demo/feature-experimentation).
 
-The names used below (`cms_flag`, `cms_route`, `control`, `wx`, `wx_`, `--` and the preview path) are the defaults in `DEFAULT_PROFILE` in `src/shared/profile.ts`. If your site uses other names, change that one object and redeploy the app. Installs have no site settings.
+The names used below (`cms_flag`, `cms_content`, `control`, `wx`, `wx_`, `--` and the preview path) are the defaults in `DEFAULT_PROFILE` in `src/shared/profile.ts`. If your site uses other names, change that one object and redeploy the app. Installs have no site settings.
 
 ## The flow on each request
 
 1. **Decide.** Create an FX user context for the visitor and decide every flag (`decideAll`, or `decide` per flag), with the SDK key saved in the extension's settings. Use a visitor ID that stays the same across requests, such as a first-party cookie, or visitors are re-bucketed on every page view. Turn impressions off here (`DISABLE_DECISION_EVENT`); step 4 sends them.
-2. **Keep the decisions that drive CMS content.** A decision applies to the page when all of these hold:
+2. **Keep the decisions that drive CMS content for this page.** A decision applies when all of these hold:
    - it is enabled and its variation key is not `off`;
    - its `cms_flag` variable is the boolean `true`;
-   - its `cms_route` variable covers the request path (see [Route syntax](#route-syntax)).
+   - its `cms_content` variable names the page the request resolves to (see [Content targets](#content-targets)).
+
+   The decision is made before the page is fetched, so the site needs a way from the request path to the page's content key. One way: list the URLs (every language) of the keys the flags target, from Graph, cache that, and resolve the path against it the same way your router picks a page.
 3. **Fetch the page with the decided variation keys.** Ask Optimizely Graph for the page with a variation filter that names the decided keys and keeps the original page as the fallback:
    ```graphql
    variation: { include: SOME, value: ["<variation-key>"], includeOriginal: true }
@@ -22,38 +24,39 @@ The names used below (`cms_flag`, `cms_route`, `control`, `wx`, `wx_`, `--` and 
 ## The flag
 
 - **A boolean marker variable** (`cms_flag`). The site applies a flag to CMS content only when the decided variation's value is `true`. It must be of type boolean: a string `"true"` does not count, and the extension ignores such flags too.
-- **A string route variable** (`cms_route`). The site applies the flag only on the request paths it covers.
-- The extension sets both as variable **defaults**, so a variation added later in FX inherits them. A flag may also set them per variation; the extension reads the effective value either way.
-- **Routes the extension suggests.** For a page's primary language it suggests both forms of the URL, for example `/offers` and `/en/offers`, so the test applies whether or not your site prefixes its default language. A form your site doesn't use costs nothing. A translation keeps the URL the CMS reports, for example `/nl/offers`.
+- **A string content variable** (`cms_content`) naming the page the flag changes. The extension sets both as variable **defaults**, so a variation added later in FX inherits them. A flag may also set them per variation; the extension reads the effective value either way.
 
-### Route syntax
+### Content targets
 
-| Value | Matches |
-|---|---|
-| empty | every path |
-| `/*` | every path |
-| `/offers` | `/offers` and `/offers/` only |
-| `/products/*` | `/products` and everything under it |
-| `/a, /b/*` | any of the entries |
+`cms_content` is a comma-separated list of `key[:locale][@host]` entries:
 
-Match against the **raw request path**: the path the visitor asked for, before any internal rewrite, without the query string. Matching is case-sensitive and ignores trailing slashes. A matcher that behaves like the extension's:
+| Part | Means | Absent means |
+|---|---|---|
+| `key` | The item's content key (dashes and case are ignored) | - |
+| `:locale` | Only that language version | Every language |
+| `@host` | Only on the site whose CMS application has this host | Every site |
+
+The extension writes one entry for the open page, host included: `8d4b50f8292745899e08f7f814ed5d43:en@www.example.com`. The host matters because content keys are unique within one CMS instance only: content copied between instances keeps its key, and one FX project can serve several sites.
+
+A page's URLs don't appear anywhere, so a renamed page, a language prefix or a trailing slash can't move a test, and two flags meet on a page only by naming it.
 
 ```ts
-function routeMatches(pathname: string, route?: string): boolean {
-  if (!route || !route.trim()) return true;
-  const path = pathname.replace(/\/$/, '') || '/';
-  return route.split(',').some((raw) => {
-    const entry = raw.trim();
-    if (!entry) return false;
-    if (entry === '/*') return true;
-    if (entry.endsWith('/*')) {
-      const prefix = entry.slice(0, -2).replace(/\/$/, '') || '/';
-      return prefix === '/' || path === prefix || path.startsWith(`${prefix}/`);
-    }
-    return path === (entry.replace(/\/$/, '') || '/');
+function targetsPage(value: string, page: {key: string; locale: string; host: string}): boolean {
+  return value.split(',').some((raw) => {
+    const [rest = '', host = ''] = raw.trim().split('@');
+    const [key = '', locale = ''] = rest.split(':');
+    return (
+      key.toLowerCase().replace(/-/g, '') === page.key &&
+      (!locale || locale.toLowerCase() === page.locale.toLowerCase()) &&
+      (!host || host.toLowerCase() === page.host)
+    );
   });
 }
 ```
+
+### Legacy routes
+
+Flags made before content targets carry a string `cms_route` instead: comma-separated paths, `/section/*` for a section, matched against the raw request path. A site may keep honouring it for flags with no `cms_content`; the extension does the same when it checks for clashes. A flag with neither variable should apply nowhere. The extension's **Target this page** button gives an old flag a content target.
 
 ## Variations
 
@@ -87,4 +90,4 @@ A site without such a URL sets `previewPath` to `''` in `DEFAULT_PROFILE`, and t
 
 ## The page's public URL
 
-Preview links and suggested routes come from the page's public URL as the CMS reports it, so the CMS application's host must be the site's address.
+Preview links and the target's host come from the page's public URL as the CMS reports it, so the CMS application's host must be the site's address.

@@ -4,7 +4,7 @@ import {DEFAULT_PROFILE as P} from '../../shared/profile';
 import {CmsClient, CmsItem, CmsVersion, summarizeVersions} from './cms';
 import {Datafile, datafileAudiences, isRuleLive, liveCmsRules} from './datafile';
 import {deleteCandidates, diffVariations, linkProject, listVersionsOrExplain, promoteVariation} from './experiments';
-import {audienceIdsOf, effectiveRoute, FxFlagListItem, runningCmsExperiments} from './fx';
+import {audienceIdsOf, effectiveTarget, FxFlagListItem, runningCmsExperiments} from './fx';
 import {ApiError} from './http';
 
 describe('summarizeVersions', () => {
@@ -93,14 +93,14 @@ describe('runningCmsExperiments', () => {
     ]);
   });
 
-  it('reports a flag without cms_route as covering every route', () => {
+  it('reports a flag without a target as targeting nothing', () => {
     const [only] = runningCmsExperiments(
       [flag('homepage', 'true', null, true, [{key: 'hp_test', type: 'a/b', enabled: true}])],
       'production',
       P,
       url,
     );
-    expect(only.route).toBe('');
+    expect(only.target).toEqual({content: '', route: ''});
   });
 
   it('looks only at the requested environment', () => {
@@ -145,7 +145,7 @@ describe('listVersionsOrExplain', () => {
   });
 });
 
-// Trimmed from the live datafile (production, 2026-11-10).
+// Trimmed from the live datafile (production, 2026-11-10; cms_content added 2026-12-01).
 const DATAFILE: Datafile = {
   projectId: '1234567890',
   environmentKey: 'production',
@@ -157,6 +157,7 @@ const DATAFILE: Datafile = {
       variables: [
         {id: '202611', key: 'cms_flag', type: 'boolean', defaultValue: 'true'},
         {id: '235293', key: 'cms_route', type: 'string', defaultValue: '/, /en'},
+        {id: '240001', key: 'cms_content', type: 'string', defaultValue: 'dcf0e497951c4517ac1a7d7ecff0b853:en'},
       ],
     },
     {
@@ -166,6 +167,7 @@ const DATAFILE: Datafile = {
       variables: [
         {id: '229873', key: 'cms_flag', type: 'boolean', defaultValue: 'false'},
         {id: '229874', key: 'cms_route', type: 'string', defaultValue: ''},
+        {id: '240002', key: 'cms_content', type: 'string', defaultValue: ''},
       ],
     },
     {
@@ -188,6 +190,7 @@ const DATAFILE: Datafile = {
         variables: [
           {id: '229873', value: 'true'},
           {id: '229874', value: '/savings-offer'},
+          {id: '240002', value: '67149c0f5818c5471fd4b028db912aef:en'},
         ],
       })),
     },
@@ -214,12 +217,18 @@ const DATAFILE: Datafile = {
 describe('liveCmsRules', () => {
   it('finds deliveries and per-variation overrides, like the site middleware', () => {
     expect(liveCmsRules(DATAFILE, P)).toEqual([
-      {flagKey: 'homepage', ruleKey: 'business', kind: 'delivery', route: '/, /en', variations: ['business']},
+      {
+        flagKey: 'homepage',
+        ruleKey: 'business',
+        kind: 'delivery',
+        target: {content: 'dcf0e497951c4517ac1a7d7ecff0b853:en', route: '/, /en'},
+        variations: ['business'],
+      },
       {
         flagKey: 'savings_offer',
         ruleKey: 'savings_offer_experiment',
         kind: 'experiment',
-        route: '/savings-offer',
+        target: {content: '67149c0f5818c5471fd4b028db912aef:en', route: '/savings-offer'},
         variations: ['control', 'rate_led'],
       },
     ]);
@@ -236,23 +245,46 @@ describe('liveCmsRules', () => {
   });
 });
 
-describe('effectiveRoute', () => {
-  const flag = {key: 'f', name: 'f', variable_definitions: {cms_route: {key: 'cms_route', type: 'string', default_value: ''}}};
+describe('effectiveTarget', () => {
+  const SAVINGS = '67149c0f5818c5471fd4b028db912aef:en';
+  // savings_offer: blank defaults, the target set on each served arm (live shape, 2026-12-01).
+  const flag = {
+    key: 'savings_offer',
+    name: 'savings_offer',
+    variable_definitions: {
+      cms_content: {key: 'cms_content', type: 'string', default_value: ''},
+      cms_route: {key: 'cms_route', type: 'string', default_value: ''},
+    },
+  };
 
   it('reads per-variation overrides instead of the blank default', () => {
     const variations = ['control', 'rate_led'].map((key) => ({
       key,
       name: key,
-      variables: {cms_route: {key: 'cms_route', type: 'string', value: '/savings-offer', is_default: false}},
+      variables: {
+        cms_content: {key: 'cms_content', type: 'string', value: SAVINGS, is_default: false},
+        cms_route: {key: 'cms_route', type: 'string', value: '/savings-offer', is_default: false},
+      },
     }));
-    expect(effectiveRoute(flag, variations, ['control', 'rate_led'], 'cms_route')).toEqual({
-      route: '/savings-offer',
+    expect(effectiveTarget(flag, variations, ['control', 'rate_led'], P)).toEqual({
+      target: {content: SAVINGS, route: '/savings-offer'},
       perVariation: true,
     });
   });
 
-  it('falls back to the default', () => {
-    expect(effectiveRoute(flag, [], ['control'], 'cms_route')).toEqual({route: '', perVariation: false});
+  it('falls back to the defaults', () => {
+    expect(effectiveTarget(flag, [], ['control'], P)).toEqual({target: {content: '', route: ''}, perVariation: false});
+  });
+
+  it('ignores a per-variation route once the flag has a content target', () => {
+    const withContent = {
+      ...flag,
+      variable_definitions: {...flag.variable_definitions, cms_content: {key: 'cms_content', type: 'string', default_value: SAVINGS}},
+    };
+    const variations = [
+      {key: 'control', name: 'control', variables: {cms_route: {key: 'cms_route', type: 'string', value: '/x', is_default: false}}},
+    ];
+    expect(effectiveTarget(withContent, variations, ['control'], P).perVariation).toBe(false);
   });
 });
 
@@ -280,19 +312,20 @@ describe('deleteCandidates', () => {
     flagKey: 'cms_home',
     ruleKey: 'cms_home_experiment',
     environmentKey: 'production',
-    route: '/',
+    content: 'dcf0e497951c4517ac1a7d7ecff0b853:en',
     displayName: 'Home',
     createdAt: '',
   };
   const arms = ['control', 'business', 'investments'];
+  const HOME = {key: 'dcf0e497951c4517ac1a7d7ecff0b853', locale: 'en', host: 'optimizely-onboarding.vercel.app'};
 
   it('offers nothing until the experiment has ended', () => {
-    expect(deleteCandidates(content, link, arms, [], ['/'], P)).toEqual([]);
+    expect(deleteCandidates(content, link, arms, [], HOME, ['/'], P)).toEqual([]);
   });
 
   it('keeps control and a winner that FX still serves', () => {
     const ended = {...link, conclusion: {endedAt: '', winner: 'business', shipVia: 'fx' as const}};
-    expect(deleteCandidates(content, ended, arms, [], ['/'], P)).toEqual([
+    expect(deleteCandidates(content, ended, arms, [], HOME, ['/'], P)).toEqual([
       {
         name: 'investments',
         versions: [
@@ -312,23 +345,23 @@ describe('deleteCandidates', () => {
         ruleKey: 'business',
         ruleName: 'business',
         kind: 'delivery' as const,
-        route: '/, /en',
+        target: {content: '3525e1552b6f46158be2850ff6e6fb74:en, dcf0e497951c4517ac1a7d7ecff0b853:en', route: '/, /en'},
         variations: ['business'],
         flagUrl: '',
       },
     ];
-    expect(deleteCandidates(content, ended, arms, personas, ['/', '/en'], P).map((c) => c.name)).toEqual(['investments']);
+    expect(deleteCandidates(content, ended, arms, personas, HOME, ['/', '/en'], P).map((c) => c.name)).toEqual(['investments']);
     // Without a variation list (Flags API fallback) nothing can be shown to be unused.
-    expect(deleteCandidates(content, ended, arms, [{...personas[0], variations: []}], ['/'], P)).toEqual([]);
+    expect(deleteCandidates(content, ended, arms, [{...personas[0], variations: []}], HOME, ['/'], P)).toEqual([]);
     // FX unreachable: offer nothing.
-    expect(deleteCandidates(content, ended, arms, null, ['/'], P)).toEqual([]);
+    expect(deleteCandidates(content, ended, arms, null, HOME, ['/'], P)).toEqual([]);
   });
 
   it('lets a CMS-promoted winner go only once the new base is published', () => {
     const pending = {...link, conclusion: {endedAt: '', winner: 'business', shipVia: 'cms' as const, promotion: 'awaiting_approval' as const}};
-    expect(deleteCandidates(content, pending, arms, [], ['/'], P).map((c) => c.name)).toEqual(['investments']);
+    expect(deleteCandidates(content, pending, arms, [], HOME, ['/'], P).map((c) => c.name)).toEqual(['investments']);
     const done = {...link, conclusion: {...pending.conclusion, promotion: 'published' as const}};
-    expect(deleteCandidates(content, done, arms, [], ['/'], P).map((c) => c.name)).toEqual(['business', 'investments']);
+    expect(deleteCandidates(content, done, arms, [], HOME, ['/'], P).map((c) => c.name)).toEqual(['business', 'investments']);
   });
 });
 

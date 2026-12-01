@@ -11,17 +11,17 @@ const MARK: Record<'ok' | 'warn' | 'block', {icon: IconName; color: string}> = {
 
 /**
  * What has to be true before the test starts, one line each. `onlyProblems` hides the
- * lines that pass (used once a test runs). The route line can carry a one-click fix.
+ * lines that pass (used once a test runs). The target line can carry a one-click fix.
  */
 export function ReadinessChecklist({
   items,
   onlyProblems = false,
-  onFixRoute,
+  onFixTarget,
   fixing = false,
 }: {
   items: ReadinessItem[];
   onlyProblems?: boolean;
-  onFixRoute?: () => void;
+  onFixTarget?: () => void;
   fixing?: boolean;
 }) {
   const shown = onlyProblems ? items.filter((i) => !i.ok) : items;
@@ -39,9 +39,9 @@ export function ReadinessChecklist({
               <Text fontSize="sm" style={{overflowWrap: 'anywhere', color: item.ok ? 'var(--ui-ink-2)' : undefined}}>
                 {item.text}
               </Text>
-              {item.key === 'route' && !item.ok && onFixRoute && (
-                <Button loading={fixing} onClick={onFixRoute} size="sm">
-                  Add the missing URLs
+              {item.key === 'target' && !item.ok && onFixTarget && (
+                <Button loading={fixing} onClick={onFixTarget} size="sm">
+                  Target this page
                 </Button>
               )}
             </Group>
