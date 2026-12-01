@@ -3,15 +3,14 @@ import {describe, expect, it} from 'vitest';
 import {DEFAULT_PROFILE as P} from './profile';
 import {blockers, readiness} from './readiness';
 
-const HOST = 'optimizely-onboarding.vercel.app';
-const PAGE = {key: 'ff5371722ce34ab59d1de6595be4334e', locale: 'en', host: HOST};
+const PAGE = {key: 'ff5371722ce34ab59d1de6595be4334e', locale: 'en'};
 
 const base = {
   basePublished: true,
   arms: ['business'],
   cmsVariations: [{name: 'business', status: 'published'}],
   metricCount: 1,
-  content: `ff5371722ce34ab59d1de6595be4334e:en@${HOST}`,
+  content: 'ff5371722ce34ab59d1de6595be4334e:en',
   page: PAGE,
   running: [],
   profile: P,
@@ -28,7 +27,7 @@ describe('readiness', () => {
       basePublished: false,
       cmsVariations: [{name: 'business', status: 'draft'}, {name: 'wx_hero', status: 'published'}],
       metricCount: 0,
-      content: `ff5371722ce34ab59d1de6595be4334e:nl@${HOST}`,
+      content: 'ff5371722ce34ab59d1de6595be4334e:nl',
       running: null,
     });
     expect(blockers(items)).toEqual(['Publish the original page first.', expect.stringContaining('Publish "business"')]);
@@ -55,14 +54,14 @@ describe('readiness', () => {
     expect(items.find((i) => i.key === 'clash')).toMatchObject({ok: false, text: expect.stringContaining('personalization')});
   });
 
-  it('ignores a rule on the same path of another site', () => {
+  it('ignores a rule on another page', () => {
     const elsewhere = {
       flagKey: 'other',
       flagName: 'other',
       ruleKey: 'r',
       ruleName: 'r',
       kind: 'experiment' as const,
-      content: 'ff5371722ce34ab59d1de6595be4334e:en@harry-cms.vercel.app',
+      content: '8d4b50f8292745899e08f7f814ed5d43:en',
       variations: ['x'],
       flagUrl: '',
     };

@@ -294,7 +294,7 @@ describe('deleteCandidates', () => {
     createdAt: '',
   };
   const arms = ['control', 'business', 'investments'];
-  const HOME = {key: 'dcf0e497951c4517ac1a7d7ecff0b853', locale: 'en', host: 'optimizely-onboarding.vercel.app'};
+  const HOME = {key: 'dcf0e497951c4517ac1a7d7ecff0b853', locale: 'en'};
 
   it('offers nothing until the experiment has ended', () => {
     expect(deleteCandidates(content, link, arms, [], HOME, P)).toEqual([]);

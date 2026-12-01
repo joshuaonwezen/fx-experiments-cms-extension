@@ -24,32 +24,26 @@ The names used below (`cms_flag`, `cms_key`, `control`, `wx`, `wx_`, `--` and th
 ## The flag
 
 - **A boolean marker variable** (`cms_flag`). The site applies a flag to CMS content only when the decided variation's value is `true`. It must be of type boolean: a string `"true"` does not count, and the extension ignores such flags too.
-- **A string content variable** (`cms_key`) naming the page the flag changes. The extension sets both as variable **defaults**, so a variation added later in FX inherits them. A flag may also set them per variation; the extension reads the effective value either way.
+- **A string key variable** (`cms_key`) naming the page the flag changes by its content key. The extension sets both as variable **defaults**, so a variation added later in FX inherits them. A flag may also set them per variation; the extension reads the effective value either way.
 
 ### Content targets
 
-`cms_key` is a comma-separated list of `key[:locale][@host]` entries:
+`cms_key` is a comma-separated list of `key[:locale]` entries:
 
 | Part | Means | Absent means |
 |---|---|---|
 | `key` | The item's content key (dashes and case are ignored) | - |
 | `:locale` | Only that language version | Every language |
-| `@host` | Only on the site whose CMS application has this host | Every site |
 
-The extension writes one entry for the open page, host included: `8d4b50f8292745899e08f7f814ed5d43:en@www.example.com`. The host matters because content keys are unique within one CMS instance only: content copied between instances keeps its key, and one FX project can serve several sites.
+The extension writes one entry for the open page: `8d4b50f8292745899e08f7f814ed5d43:en`. The locale matters because a CMS variation exists on one language version: without it, a visitor on another language would enter the test, see the original page and still be counted. A content key is taken to name one page; if several sites share a key (copied content), the flag runs on that page on all of them.
 
 A page's URLs don't appear anywhere, so a renamed page, a language prefix or a trailing slash can't move a test, and two flags meet on a page only by naming it.
 
 ```ts
-function targetsPage(value: string, page: {key: string; locale: string; host: string}): boolean {
+function targetsPage(value: string, page: {key: string; locale: string}): boolean {
   return value.split(',').some((raw) => {
-    const [rest = '', host = ''] = raw.trim().split('@');
-    const [key = '', locale = ''] = rest.split(':');
-    return (
-      key.toLowerCase().replace(/-/g, '') === page.key &&
-      (!locale || locale.toLowerCase() === page.locale.toLowerCase()) &&
-      (!host || host.toLowerCase() === page.host)
-    );
+    const [key = '', locale = ''] = raw.trim().split(':');
+    return key.toLowerCase().replace(/-/g, '') === page.key && (!locale || locale.toLowerCase() === page.locale.toLowerCase());
   });
 }
 ```
@@ -88,4 +82,4 @@ A site without such a URL sets `previewPath` to `''` in `DEFAULT_PROFILE`, and t
 
 ## The page's public URL
 
-Preview links and the target's host come from the page's public URL as the CMS reports it, so the CMS application's host must be the site's address.
+Preview links come from the page's public URL as the CMS reports it, so the CMS application's host must be the site's address.

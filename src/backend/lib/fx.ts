@@ -173,7 +173,7 @@ export class FxClient {
 
   /**
    * Creates a flag whose variable DEFAULTS mark it as CMS-driven and name its page
-   * (`content`, `key:locale@host` entries). Defaults, not per-variation values, so a
+   * (`content`, `key:locale` entries). Defaults, not per-variation values, so a
    * variation someone later adds in the FX UI is still picked up by the site's middleware.
    */
   public async createFlag(

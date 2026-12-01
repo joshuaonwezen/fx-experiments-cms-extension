@@ -17,9 +17,9 @@ const audienceIds = (process.env.FX_LIVE_AUDIENCE_IDS ?? '').split(',').map(Numb
 const FLAG = `cms_ext_smoke_${Date.now().toString(36)}`;
 const RULE = `${FLAG}_experiment`;
 const DELIVERY = `${FLAG}_winner`;
-// A content target no site has (an all-zero key on a host that doesn't exist), so nothing is served.
-const SCRATCH = '00000000000000000000000000000000:en@fx-ext-smoke.invalid';
-const SCRATCH_2 = '00000000000000000000000000000000:en@fx-ext-smoke-2.invalid';
+// A content key no CMS item has, so nothing is ever served.
+const SCRATCH = '00000000000000000000000000000000:en';
+const SCRATCH_2 = '00000000000000000000000000000000:nl';
 
 describe.runIf(live)('FX lifecycle (live)', () => {
   const fx = new FxClient({token, projectId, environmentKey: 'production', sdkKey: ''});

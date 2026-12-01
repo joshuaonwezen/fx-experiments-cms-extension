@@ -162,7 +162,7 @@ export interface StatusResult {
     currentVariation: string | null;
     basePublished: boolean;
     suggestedFlagKey: string;
-    /** This page as a content-variable entry (`key:locale@host`): what a new flag targets. */
+    /** This page as a key-variable entry (`key:locale`): what a new flag targets. */
     target: string;
     /** The paths visitors request this page on: where preview links point. */
     visitorPaths: string[];

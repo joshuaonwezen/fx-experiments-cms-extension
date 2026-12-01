@@ -5,7 +5,7 @@
 export interface SiteProfile {
   /** Boolean flag variable that marks a flag as driving CMS content. */
   markerVariable: string;
-  /** String flag variable naming the CMS page(s) the flag changes: `key:locale@host` entries. */
+  /** String flag variable naming the CMS page(s) the flag changes: `key:locale` entries. */
   keyVariable: string;
   /** FX variation that serves the page's original (base) content. */
   controlKey: string;

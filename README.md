@@ -10,7 +10,7 @@ Documentation: [walkthrough](https://opti.joshuaonwezen.dev/demo/cms-ui-extensio
 - Lists the page's CMS variations and shows which one is open.
 - **Create experiment** asks for three things: the variations, the metric, and who takes part (audiences by name, traffic %). It then creates:
   - **the flag**, with the `cms_flag` and `cms_key` variables set as defaults, so a variation added later in FX inherits them. Flag key and name are suggested and sit under *Advanced*;
-  - **a content target**: `cms_key` names the open page by content key, language and site (`key:locale@host`), so the test follows the page to every URL it has and a renamed URL can't drop it;
+  - **a content target**: `cms_key` names the open page by content key and language (`key:locale`), so the test follows the page to every URL it has and a renamed URL can't drop it;
   - **one FX variation per CMS variation**, plus `control` for the original page;
   - **an A/B rule** with an even split, the traffic %, audiences and metrics. It can start straight away.
 - **Readiness checklist** before starting: the page and every variation in the test are published (Start is refused otherwise), a metric is set, the flag targets this page by content key (a linked flag that doesn't gets a one-click **Target this page**), nothing else in FX changes the page (other experiments and targeted deliveries), and no variations from another tool are on the page.
@@ -49,7 +49,7 @@ Using the extension on another CMS instance: [reuse](https://opti.joshuaonwezen.
 The extension works with any site that serves CMS variations by FX decision this way. The full contract, with the content-target syntax and a sample matcher, is in [docs/site-contract.md](docs/site-contract.md).
 
 - **Decide with the SDK key saved in the settings**, for a visitor ID that stays the same across requests.
-- **Apply a decision to CMS content only when** it is enabled, its variation key isn't `off`, its boolean `cms_flag` variable is `true`, and its string `cms_key` variable names the page the request resolves to: comma-separated `key[:locale][@host]` entries. A flag without `cms_key` applies nowhere.
+- **Apply a decision to CMS content only when** it is enabled, its variation key isn't `off`, its boolean `cms_flag` variable is `true`, and its string `cms_key` variable names the page the request resolves to: comma-separated `key[:locale]` entries. A flag without `cms_key` applies nowhere.
 - **The CMS variation name is the FX variation key**, exactly. Fetch the page from Optimizely Graph with the decided key as a variation filter and the original page as fallback.
 - **`control` serves the original page** and must still record an impression, or the baseline counts zero visitors.
 - **Reserved names:** `off`, `on` and `control` as variation names; the flag key `wx` and variation names starting `wx_` (kept for Web Experimentation). If the site puts decisions in the URL as `__v_<flag>--<variation>` path segments, no flag or variation key may contain `--`.
@@ -70,7 +70,7 @@ These come from the CMS UI extensions platform (beta, SDK 1.1.0) and the CMS API
 - **Extensions get no CMS token.** The app stores its own CMS API client in its settings.
 - **One FX project and environment per install**, the ones the saved SDK key belongs to.
 - **The App Directory shows one settings form per app per OCP account**, while each CMS instance has its own install. The setup form in the CMS fills that gap: OCP runs its call under the install of the CMS the editor is in.
-- **Preview links and the target's host come from the page's public URL**, so the CMS application's host must be the site's address.
+- **Preview links come from the page's public URL**, so the CMS application's host must be the site's address.
 - **The CMS and FX APIs rate-limit.** The CMS token endpoint answered 429 when every call fetched its own token, so one token is shared across the install (secrets store), reads are cached for 20 seconds (`readCache.ts`, cleared by any write), a 429 is retried twice and then reported, and the going-live check polls only the site's datafile.
 - **Extensions can't open new tabs.** The CMS loads extensions in a sandboxed frame without `allow-popups`, so **Open flag in FX**, **Full results in FX**, **Preview** and the view's **Results** and **Flag** are real links that copy themselves on a plain click and say so; right-click › Open link in new tab opens them. Once the CMS allows popups, a plain click opens them.
 
@@ -90,7 +90,7 @@ yarn validate      # lint + typecheck + unit tests + build + ocp-app-sdk validat
 ocp dev            # sidebar + view in a simulated CMS host, calling the local backend
 ```
 
-The live suites in `tests/live/` call the real FX and CMS APIs in the `production` environment. They create throwaway flags (`cms_ext_smoke_*`, `cms_ext_e2e_*`) whose content target is on a host no site has, and archive them afterwards, and never publish or delete CMS content. The end-to-end suite reads one page's variations: point the `content` constant at the top of `tests/live/experiments.live.test.ts` at a page with published variations on your instance first.
+The live suites in `tests/live/` call the real FX and CMS APIs in the `production` environment. They create throwaway flags (`cms_ext_smoke_*`, `cms_ext_e2e_*`) that are moved onto a content key no CMS item has before they start, and archive them afterwards, and never publish or delete CMS content. The end-to-end suite reads one page's variations: point the `content` constant at the top of `tests/live/experiments.live.test.ts` at a page with published variations on your instance first.
 
 ```bash
 FX_LIVE=1 OPTIMIZELY_FX_API_TOKEN=<fx-token> OPTIMIZELY_FX_PROJECT_ID=<project-id> FX_LIVE_SDK_KEY=<sdk-key> \

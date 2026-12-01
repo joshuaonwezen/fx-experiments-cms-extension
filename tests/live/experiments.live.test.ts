@@ -1,7 +1,8 @@
 // End-to-end over the real CMS and FX APIs: the service layer the cms_extension function
 // routes to, with the app-sdk's in-memory stores standing in for OCP storage. Reads a
-// page's variations, builds an experiment that targets the page on a scratch host that no
-// site has (so nothing is served, even while it runs or ships its winner),
+// page's variations, builds an experiment on it, then points the flag at a content key no
+// CMS item has before starting it (so nothing is served, even while it runs or ships its
+// winner),
 // exercises every action, then archives the flag.
 //
 // It ends the test through an FX rollout only. Never run the "make it the page in the
@@ -13,7 +14,7 @@
 //   OPTIMIZELY_CMS_CLIENT_ID=… OPTIMIZELY_CMS_CLIENT_SECRET=… \
 //   FX_LIVE_CONTENT_KEY=<content key> FX_LIVE_VARIATIONS=a,b,c,d \
 //   [FX_LIVE_LOCALE=en] [FX_LIVE_VERSION=<a variation's version>] \
-//   [FX_LIVE_AUDIENCE_IDS=123,456] \
+//   [FX_LIVE_PUBLIC_URL=https://www.example.com/page] [FX_LIVE_AUDIENCE_IDS=123,456] \
 //   yarn vitest run tests/live/experiments.live.test.ts
 import {afterAll, describe, expect, it} from 'vitest';
 
@@ -53,11 +54,11 @@ const content = {
   key: process.env.FX_LIVE_CONTENT_KEY ?? '',
   locale: process.env.FX_LIVE_LOCALE ?? 'en',
   ...(process.env.FX_LIVE_VERSION ? {version: process.env.FX_LIVE_VERSION} : {}),
-  // Never the page's real URL: its host goes into the flag's target, and a real host
-  // would put the running test on the live site.
-  publicUrl: 'https://fx-ext-e2e.invalid/scratch',
+  ...(process.env.FX_LIVE_PUBLIC_URL ? {publicUrl: process.env.FX_LIVE_PUBLIC_URL} : {}),
 };
-const TARGET = `${content.key.replace(/-/g, '').toLowerCase()}:${content.locale}@fx-ext-e2e.invalid`;
+const TARGET = `${content.key.replace(/-/g, '').toLowerCase()}:${content.locale}`;
+// A content key no CMS item has: the flag is moved onto it before the rule starts.
+const SCRATCH = '00000000000000000000000000000000:en';
 const FLAG = `cms_ext_e2e_${Date.now().toString(36)}`;
 
 describe.runIf(live && Boolean(content.key) && Boolean(D))('experiment actions (live CMS + FX)', () => {
@@ -154,6 +155,11 @@ describe.runIf(live && Boolean(content.key) && Boolean(D))('experiment actions (
     status = await targetPage(deps, {content});
     expect(status.rule?.content).toBe(TARGET);
     expect(status.link?.content).toBe(TARGET);
+
+    // Off the real page before anything starts: the live site must never serve this test.
+    await deps.fx.setStringDefault((await deps.fx.getFlag(FLAG))!, DEFAULT_PROFILE.keyVariable, SCRATCH);
+    status = await getStatus(deps, content);
+    expect(status.rule?.content).toBe(SCRATCH);
 
     status = await setRunning(deps, {content, running: true});
     expect(status.rule?.running).toBe(true);

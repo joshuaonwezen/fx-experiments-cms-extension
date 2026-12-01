@@ -1,71 +1,55 @@
 // Which CMS page a flag changes, the way the site's middleware decides it
 // (src/lib/optimizely/cmsContent.ts in the site; see docs/site-contract.md). A flag names
-// its page in the content variable as comma-separated `key[:locale][@host]` entries:
+// its page in the key variable as comma-separated `key[:locale]` entries:
 //   - key    the item's content key
-//   - locale only that language version; absent means every language
-//   - host   only on the site with this host (the CMS application's); absent means every
-//            site. Content keys are unique within one CMS instance only, and content
-//            copied between instances keeps its key, so this app always writes the host.
-// A flag without a content target applies nowhere.
+//   - locale only that language version; absent means every language. A CMS variation
+//            exists on one language version, so this app always writes the locale.
+// A content key is taken to name one page: where several CMS instances share a key (copied
+// content), the flag runs on that page on all of them. A flag without a target applies
+// nowhere.
 
 export interface ContentTarget {
   key: string;
   locale: string | null;
-  host: string | null;
 }
 
-/** The page a target is matched against: the open item, on the site that serves it. */
+/** The page a target is matched against: the open item in one language. */
 export interface PageIdentity {
   key: string;
   locale: string;
-  host: string | null;
 }
 
 const CONTENT_KEY = /^[0-9a-f]{32}$/;
 
 const normalizeKey = (key: string) => key.trim().toLowerCase().replace(/-/g, '');
 
-export function hostOf(url: string | undefined | null): string | null {
-  try {
-    return url ? new URL(url).host.toLowerCase() : null;
-  } catch {
-    return null;
-  }
-}
-
-export function pageIdentity(key: string, locale: string, publicUrl: string | undefined): PageIdentity {
-  return {key: normalizeKey(key), locale, host: hostOf(publicUrl)};
+export function pageIdentity(key: string, locale: string): PageIdentity {
+  return {key: normalizeKey(key), locale};
 }
 
 /** The page a `pageEntry()` string names (what the status sends the UI as `content.target`). */
 export function entryPage(entry: string): PageIdentity {
   const [target] = parseContentTargets(entry);
-  return {key: target?.key ?? '', locale: target?.locale ?? '', host: target?.host ?? null};
+  return {key: target?.key ?? '', locale: target?.locale ?? ''};
 }
 
-/** This page as one content-variable entry: `key:locale@host`. */
+/** This page as one key-variable entry: `key:locale`. */
 export function pageEntry(page: PageIdentity): string {
-  return `${page.key}:${page.locale}${page.host ? `@${page.host}` : ''}`;
+  return `${page.key}:${page.locale}`;
 }
 
-/** Parses a content-variable value. Entries that aren't a content key are dropped. */
+/** Parses a key-variable value. Entries that aren't a content key are dropped. */
 export function parseContentTargets(value: string | undefined | null): ContentTarget[] {
   return (value ?? '').split(',').flatMap((raw) => {
-    const [rest = '', host = ''] = raw.trim().split('@');
-    const [key = '', locale = ''] = rest.split(':');
+    const [key = '', locale = ''] = raw.trim().split(':');
     const normalized = normalizeKey(key);
     if (!CONTENT_KEY.test(normalized)) return [];
-    return [{key: normalized, locale: locale.trim() || null, host: host.trim().toLowerCase() || null}];
+    return [{key: normalized, locale: locale.trim() || null}];
   });
 }
 
 export function targetsPage(targets: ContentTarget[], page: PageIdentity): boolean {
-  return targets.some(
-    (t) =>
-      t.key === page.key &&
-      (!t.locale || t.locale.toLowerCase() === page.locale.toLowerCase()) &&
-      (!t.host || t.host === page.host),
-  );
+  return targets.some((t) => t.key === page.key && (!t.locale || t.locale.toLowerCase() === page.locale.toLowerCase()));
 }
 
 /** Whether the site applies a flag whose content variable is `content` on this page. */

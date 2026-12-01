@@ -288,7 +288,7 @@ export async function getStatus(deps: Deps, ref: ContentRef): Promise<StatusResu
   }
 
   const live = await livePromise;
-  const page = pageIdentity(content.key, content.locale, content.publicUrl);
+  const page = pageIdentity(content.key, content.locale);
   const paths = visitorPaths(content.publicUrl, content.locale, content.primaryLocale);
   const armKeys = rule ? rule.variations.map((v) => v.key) : [];
   return {
@@ -337,7 +337,7 @@ function assertReady(deps: Deps, content: ResolvedContent, arms: string[], targe
   if (problems.length > 0) throw new ActionError('not_ready', `Not ready to start. ${problems.join(' ')}`);
 }
 
-const pageOf = (content: ResolvedContent): PageIdentity => pageIdentity(content.key, content.locale, content.publicUrl);
+const pageOf = (content: ResolvedContent): PageIdentity => pageIdentity(content.key, content.locale);
 
 /**
  * Refuses to start `flagKey` on this page while another CMS experiment or delivery also
@@ -401,7 +401,7 @@ export async function createExperiment(deps: Deps, p: CreateExperimentParams): P
     if (problem) throw new ActionError('invalid_variation', `${name}: ${problem}`);
     if (!cmsNames.has(name)) throw new ActionError('unknown_variation', `"${name}" isn't a variation of this page.`);
   }
-  // The flag names this page by content key, on the site that serves it.
+  // The flag names this page by content key and language.
   const page = pageOf(content);
   const target = pageEntry(page);
   // Before anything is created, so a refusal leaves FX untouched.
