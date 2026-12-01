@@ -232,7 +232,37 @@ export interface CmsFlagOption {
   linked: boolean;
 }
 
+/**
+ * The install's settings as the extension may show them. Secrets never leave the backend:
+ * only whether one is saved. Each CMS instance has its own install, so its own settings.
+ */
+export interface SetupState {
+  configured: boolean;
+  /** The settings still missing, by name. */
+  missing: string[];
+  sdkKey: string;
+  projectId: string;
+  environmentKey: string;
+  clientId: string;
+  allowDelete: boolean;
+  hasFxToken: boolean;
+  hasCmsSecret: boolean;
+}
+
+/** Settings saved from inside the CMS. A blank secret keeps the saved one. */
+export interface SetupInput {
+  apiToken: string;
+  sdkKey: string;
+  clientId: string;
+  clientSecret: string;
+  allowDelete: boolean;
+  /** One of the saved secrets (FX token or CMS client secret): required once either is saved. */
+  currentSecret: string;
+}
+
 export type ActionParams = {
+  getSetup: Record<string, never>;
+  saveSetup: SetupInput;
   getStatus: {content: ContentRef};
   listEvents: Record<string, never>;
   createEvent: {key: string; name: string};
@@ -257,6 +287,8 @@ export type ActionParams = {
 };
 
 export type ActionResults = {
+  getSetup: SetupState;
+  saveSetup: SetupState;
   getStatus: StatusResult;
   listEvents: FxEvent[];
   createEvent: FxEvent;

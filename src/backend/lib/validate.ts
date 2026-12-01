@@ -12,6 +12,7 @@ const EVENT_KEY = /^[A-Za-z0-9_.-]{1,64}$/;
 const MAX_NAME = 200;
 const MAX_URL = 2048;
 const MAX_LIST = 50;
+const MAX_SECRET = 2048;
 
 function invalid(field: string, why: string): never {
   throw new ActionError('invalid_input', `${field}: ${why}`);
@@ -90,8 +91,20 @@ type Parsers = {[A in ActionName]: (raw: Record<string, unknown>) => ActionParam
 
 const none = () => ({}) as Record<string, never>;
 
+// Blank is allowed for every setup field: the setup checks say what's missing, by field.
+const setting = (raw: unknown, field: string, max = MAX_NAME) => str(raw, field, {optional: true, max}).trim();
+
 /** One parser per action: unknown fields are dropped, every kept field is checked. */
 export const PARSERS: Parsers = {
+  getSetup: none,
+  saveSetup: (p) => ({
+    apiToken: setting(p.apiToken, 'apiToken', MAX_SECRET),
+    sdkKey: setting(p.sdkKey, 'sdkKey'),
+    clientId: setting(p.clientId, 'clientId'),
+    clientSecret: setting(p.clientSecret, 'clientSecret', MAX_SECRET),
+    allowDelete: bool(p.allowDelete),
+    currentSecret: setting(p.currentSecret, 'currentSecret', MAX_SECRET),
+  }),
   getStatus: (p) => ({content: contentRef(p.content)}),
   listEvents: none,
   createEvent: (p) => {

@@ -44,4 +44,17 @@ describe('PARSERS', () => {
     expect(() => PARSERS.endExperiment({content, winner: 'business', shipVia: 'email'})).toThrow(/shipVia/);
     expect(PARSERS.endExperiment({content, winner: null})).toEqual({content, winner: null, shipVia: null});
   });
+
+  it('keeps only the setup fields, trimmed, and caps their length', () => {
+    expect(PARSERS.saveSetup({apiToken: ' t ', sdkKey: 'k', clientId: 'c', allowDelete: 'yes', extra: 1})).toEqual({
+      apiToken: 't',
+      sdkKey: 'k',
+      clientId: 'c',
+      clientSecret: '',
+      allowDelete: false,
+      currentSecret: '',
+    });
+    expect(() => PARSERS.saveSetup({apiToken: 'x'.repeat(2049)})).toThrow(/apiToken/);
+    expect(() => PARSERS.saveSetup({clientId: 42})).toThrow(/clientId/);
+  });
 });

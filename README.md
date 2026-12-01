@@ -32,7 +32,7 @@ Every linked experiment on the CMS instance: status (including ended tests and t
 ## Setup
 
 1. Install the app on the CMS instance (see [Deploy](#deploy)). The app is CMS-scoped, so each CMS instance gets its own install.
-2. Fill in the two settings sections. Nothing about the site is configured: the site follows the convention in [What your site needs](#what-your-site-needs).
+2. Fill in the settings. On an instance with none, the **Feature Experimentation** panel and the **Experiments** view show a setup form, and what it saves applies to that instance only. The App Directory's settings page works too, but it reaches only one install per OCP account, so set up any other instance from the CMS. To change the settings later, use **Settings** in the Experiments view; it asks for the saved FX token or CMS client secret. Nothing about the site is configured: the site follows the convention in [What your site needs](#what-your-site-needs).
 3. Open a page that has variations. The **Feature Experimentation** panel is on the editor's right-hand rail, and **Experiments** is under Extensions in the navigation rail.
 
 | Setting | Required | Where to find it | Used for |
@@ -40,7 +40,7 @@ Every linked experiment on the CMS instance: status (including ended tests and t
 | Personal access token | Yes | FX: Profile > API Access > Generate new token | Creating and changing flags, rules and events, and reading results. Needs write access to the project's flags and events. |
 | Site SDK key | Yes | FX: Settings > Environments | The key your site decides with. The project and environment are read from its datafile, so experiments land where the site looks. Also used to check that a test is live and to show audiences by name. |
 | CMS client ID and secret | Yes | CMS: Settings > API Keys | Reading the open item's versions to find its variations. Ending a test publishes and deletes content, so give the key content write access. |
-| Let "End experiment" delete CMS variations | No (off) | This app's settings | Lets the end-of-test step delete the test's variations. Deleting is permanent. |
+| Let "End experiment" delete CMS variations | No (off) | The setup form or this app's settings | Lets the end-of-test step delete the test's variations. Deleting is permanent. |
 
 Using the extension on another CMS instance: [reuse](https://opti.joshuaonwezen.dev/demo/cms-ui-extensions#reuse). Something not working: [troubleshooting](https://opti.joshuaonwezen.dev/demo/cms-ui-extensions#troubleshooting).
 
@@ -69,6 +69,7 @@ These come from the CMS UI extensions platform (beta, SDK 1.1.0) and the CMS API
 - **The CMS API can't delete a published version.** Ending a test deletes a variation's other versions; a published one the CMS keeps is listed with the reason, and is no longer served.
 - **Extensions get no CMS token.** The app stores its own CMS API client in its settings.
 - **One FX project and environment per install**, the ones the saved SDK key belongs to.
+- **The App Directory shows one settings form per app per OCP account**, while each CMS instance has its own install. The setup form in the CMS fills that gap: OCP runs its call under the install of the CMS the editor is in.
 - **Preview links and suggested routes come from the page's public URL**, so the CMS application's host must be the site's address.
 - **Extensions can't open new tabs.** The CMS loads extensions in a sandboxed frame without `allow-popups`, so **Open flag in FX**, **Full results in FX**, **Preview** and the view's **Results** and **Flag** are real links that copy themselves on a plain click and say so; right-click › Open link in new tab opens them. Once the CMS allows popups, a plain click opens them.
 
@@ -78,6 +79,7 @@ These come from the CMS UI extensions platform (beta, SDK 1.1.0) and the CMS API
 - Every change the backend makes is written to the app's logs as an `audit` line (`ocp app logs`), without a user name since the platform doesn't provide one.
 - Deleting CMS content is off until an admin turns it on, needs a typed confirmation, and the backend re-computes the list it is asked to delete and refuses if it differs from the one the editor confirmed.
 - Secrets (the FX token and the CMS client secret) are stored in the app's secret settings fields and never sent to the browser.
+- The setup form in the CMS is open only while the install has no secret saved. After that, a change needs one of the saved secrets. Either way, the CMS API client must belong to the install's CMS instance (the token's `instanceId` against the install's scope), on the App Directory form too.
 
 ## Develop
 
@@ -120,7 +122,8 @@ Publishing a new dev version moves existing installs onto it.
 | `src/backend/lib/results.ts` | Results summary: primary metric, lift, leader |
 | `src/backend/lib/cms.ts` | CMS token, per-locale version listing, drafts, publish, delete |
 | `src/backend/lib/links.ts` | Content → flag/rule links (and how a test ended) in the OCP KV store, one hash per install |
-| `src/backend/lifecycle/Lifecycle.ts` | Validates the settings forms against FX, the datafile and the CMS before saving |
+| `src/backend/lib/setup.ts` | The settings checks (FX, the datafile, the CMS client and its instance) and the in-CMS setup form's read and save |
+| `src/backend/lifecycle/Lifecycle.ts` | The App Directory settings form, through the same checks |
 | `src/shared/profile.ts` | The site convention (`DEFAULT_PROFILE`) |
 | `src/shared/` | The UI ↔ backend contract, key/route rules, traffic splits and the readiness checklist |
 | `src/cms-ui-extensions/fx/` | `FxExperiment.sidebar.tsx`, `FxExperiments.view.tsx` and their panels |

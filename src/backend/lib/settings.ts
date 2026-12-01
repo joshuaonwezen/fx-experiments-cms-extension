@@ -50,20 +50,34 @@ export async function readSection<T extends ValueHash>(section: string): Promise
   }
 }
 
-export async function loadConfig(): Promise<LoadedConfig> {
-  const [fxSettings, cmsSettings] = await Promise.all([readSection<FxSettings>('fx'), readSection<CmsSettings>('cms')]);
-  const fx = toFxConfig(fxSettings);
-  const cms = {clientId: cmsSettings.clientId?.trim() ?? '', clientSecret: cmsSettings.clientSecret?.trim() ?? ''};
+export function readSettings(): Promise<[FxSettings, CmsSettings]> {
+  return Promise.all([readSection<FxSettings>('fx'), readSection<CmsSettings>('cms')]);
+}
 
+function toCmsConfig(s: CmsSettings): CmsConfig {
+  return {clientId: s.clientId?.trim() ?? '', clientSecret: s.clientSecret?.trim() ?? ''};
+}
+
+/** The settings an install still needs, by name. */
+export function missingSettings(fxSettings: FxSettings, cmsSettings: CmsSettings): string[] {
+  const fx = toFxConfig(fxSettings);
+  const cms = toCmsConfig(cmsSettings);
   // Installs saved before the SDK key existed still have a project ID; they keep working,
   // without the datafile-based checks, until the settings are saved again.
-  const missing = [
+  return [
     !fx.token && 'FX personal access token',
     !fx.projectId && 'the site\'s SDK key',
     !cms.clientId && 'CMS client ID',
     !cms.clientSecret && 'CMS client secret',
   ].filter((m): m is string => Boolean(m));
+}
 
+export async function loadConfig(): Promise<LoadedConfig> {
+  const [fxSettings, cmsSettings] = await readSettings();
+  const fx = toFxConfig(fxSettings);
+  const cms = toCmsConfig(cmsSettings);
+
+  const missing = missingSettings(fxSettings, cmsSettings);
   if (missing.length > 0) return {ok: false, missing};
   return {ok: true, fx, cms, profile: DEFAULT_PROFILE, allowDelete: cmsSettings.allowDelete === true};
 }

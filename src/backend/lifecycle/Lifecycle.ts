@@ -10,15 +10,17 @@ import {
   Request as AppRequest,
 } from '@zaiusinc/app-sdk';
 
-import {CmsClient} from '../lib/cms';
-import {fetchDatafile, isSdkKey} from '../lib/datafile';
-import {FxClient} from '../lib/fx';
-import {ApiError} from '../lib/http';
-import {CmsSettings, FxSettings, readSection, toFxConfig} from '../lib/settings';
+import {CmsSettings, FxSettings, readSection} from '../lib/settings';
+import {checkCms, checkFx, type SettingProblem} from '../lib/setup';
 
 function text(formData: SubmittedFormData, key: string): string {
   const value = formData[key];
   return typeof value === 'string' ? value.trim() : '';
+}
+
+function reject(result: LifecycleSettingsResult, problem: SettingProblem): LifecycleSettingsResult {
+  result.addError(problem.field, problem.message);
+  return problem.toast ? result.addToast('danger', problem.toast) : result;
 }
 
 export class Lifecycle extends AppLifecycle {
@@ -65,68 +67,22 @@ export class Lifecycle extends AppLifecycle {
 
   private async saveFx(formData: SubmittedFormData, result: LifecycleSettingsResult) {
     const previous = await readSection<FxSettings>('fx');
-    const apiToken = text(formData, 'apiToken') || previous.apiToken || '';
-    const sdkKey = text(formData, 'sdkKey');
-    if (!apiToken) return result.addError('apiToken', 'Required.');
-    if (!isSdkKey(sdkKey)) return result.addError('sdkKey', 'Paste the SDK key your site uses.');
+    const checked = await checkFx(text(formData, 'apiToken'), text(formData, 'sdkKey'), previous);
+    if (!checked.ok) return reject(result, checked);
 
-    // The SDK key decides which project and environment the site reads, so take both
-    // from its datafile rather than asking for them.
-    let projectId: string;
-    let environmentKey: string;
-    try {
-      const datafile = await fetchDatafile(sdkKey, {fresh: true});
-      projectId = String(datafile.projectId);
-      environmentKey = datafile.environmentKey;
-    } catch (error) {
-      if (error instanceof ApiError && error.status < 500) {
-        return result.addError('sdkKey', 'No datafile for this SDK key. Check it in FX → Settings → Environments.');
-      }
-      throw error;
-    }
-
-    const next: FxSettings = {apiToken, sdkKey, projectId, environmentKey};
-    try {
-      const environments = await new FxClient(toFxConfig(next)).listEnvironments();
-      if (!environments.includes(environmentKey)) {
-        return result.addError('apiToken', `This token can't see environment "${environmentKey}" of project ${projectId}.`);
-      }
-    } catch (error) {
-      if (error instanceof ApiError && (error.code === 'fx_unauthorized' || error.code === 'fx_not_found')) {
-        return result
-          .addError('apiToken', `FX rejected this token for project ${projectId}.`)
-          .addToast('danger', 'FX rejected the token for the SDK key\'s project.');
-      }
-      throw error;
-    }
-
-    await storage.settings.put('fx', {...next});
+    const {projectId, environmentKey} = checked.value;
+    await storage.settings.put('fx', {...checked.value});
     return result.addToast('success', `Saved. Experiments go to project ${projectId}, environment ${environmentKey}.`);
   }
 
   private async saveCms(formData: SubmittedFormData, result: LifecycleSettingsResult) {
     const previous = await readSection<CmsSettings>('cms');
-    const next: CmsSettings = {
-      clientId: text(formData, 'clientId'),
-      clientSecret: text(formData, 'clientSecret') || previous.clientSecret || '',
-      allowDelete: formData.allowDelete === true || formData.allowDelete === 'true',
-    };
-    if (!next.clientId) return result.addError('clientId', 'Required.');
-    if (!next.clientSecret) return result.addError('clientSecret', 'Required.');
+    const allowDelete = formData.allowDelete === true || formData.allowDelete === 'true';
+    const checked = await checkCms(text(formData, 'clientId'), text(formData, 'clientSecret'), allowDelete, previous);
+    if (!checked.ok) return reject(result, checked);
 
-    try {
-      await new CmsClient({clientId: next.clientId, clientSecret: next.clientSecret}).token();
-    } catch (error) {
-      if (error instanceof ApiError && error.status < 500) {
-        return result
-          .addError('clientSecret', 'The CMS rejected this client ID / secret.')
-          .addToast('danger', 'The CMS rejected the API client credentials.');
-      }
-      throw error;
-    }
-
-    await storage.settings.put('cms', {...next});
-    logger.info('CMS settings saved', {allowDelete: next.allowDelete});
+    await storage.settings.put('cms', {...checked.value});
+    logger.info('CMS settings saved', {allowDelete: checked.value.allowDelete});
     return result.addToast('success', 'CMS API client saved.');
   }
 

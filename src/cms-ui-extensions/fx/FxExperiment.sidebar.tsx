@@ -9,6 +9,7 @@ import {Frame} from '../common/Frame';
 import {Code} from '../common/ui';
 import {CreatePanel} from './CreatePanel';
 import {LinkedPanel} from './LinkedPanel';
+import {SetupForm} from './SetupForm';
 
 function toRef(state: ContentState): ContentRef | null {
   if (!state?.key) return null;
@@ -27,7 +28,7 @@ function errorCode(error: Error): string | null {
 function alertIntent(error: Error): 'information' | 'warning' | 'danger' {
   const code = errorCode(error);
   if (code === 'unsupported_content') return 'information';
-  if (code === 'not_configured' || code === 'locale_missing') return 'warning';
+  if (code === 'locale_missing') return 'warning';
   return 'danger';
 }
 
@@ -169,13 +170,19 @@ function FxExperiment({context}: {context: ExtensionContext}) {
       heading={current && status ? status.content.displayName : undefined}
       subtitle={subtitle}
     >
-      {loadError && (
+      {loadError && errorCode(loadError) === 'not_configured' && (
+        <SetupForm
+          context={context}
+          onSaved={() => {
+            setLoadError(null);
+            onRefresh();
+          }}
+        />
+      )}
+      {loadError && errorCode(loadError) !== 'not_configured' && (
         <Alert intent={alertIntent(loadError)}>
           <Group flexDirection="column" gap="8">
             <Text fontSize="sm">{errorMessage(loadError)}</Text>
-            {errorCode(loadError) === 'not_configured' && (
-              <Text fontSize="sm">Fill these in on the Feature Experimentation app&apos;s settings page.</Text>
-            )}
             {errorCode(loadError) !== 'unsupported_content' && (
               <Button onClick={onRefresh} size="sm">
                 Retry

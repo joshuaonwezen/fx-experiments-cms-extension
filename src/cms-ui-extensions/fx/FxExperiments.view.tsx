@@ -3,10 +3,11 @@ import {register, type ExtensionContext} from '@optimizely/cms-extensibility-sdk
 import type {CmsFlagOption, ExperimentLink, ExperimentsOverview} from '@shared/types';
 import {useCallback, useEffect, useState} from 'react';
 
-import {call, errorMessage} from '../common/api';
+import {call, errorMessage, isNotConfigured} from '../common/api';
 import {OpenLink} from '../common/OpenLink';
 import {formatPercent, StatusBadge} from '../common/StatusBadge';
 import {Chip, Code, count, Icon, STYLE, type ChipState, type IconName} from '../common/ui';
+import {SetupForm} from './SetupForm';
 
 const rowKey = (link: ExperimentLink) => `${link.contentKey}:${link.locale}`;
 
@@ -24,14 +25,19 @@ function FxExperiments({context}: {context: ExtensionContext}) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [busyRow, setBusyRow] = useState<string | null>(null);
+  // No settings on this CMS instance's install yet, or an admin opened them to change.
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       setOverview(await call(context, 'listExperiments', {}));
+      setNeedsSetup(false);
     } catch (e) {
-      setError(errorMessage(e));
+      if (isNotConfigured(e)) setNeedsSetup(true);
+      else setError(errorMessage(e));
     } finally {
       setLoading(false);
     }
@@ -110,10 +116,30 @@ function FxExperiments({context}: {context: ExtensionContext}) {
               {overview ? ` · project ${overview.projectId}, ${overview.environmentKey}` : ''}.
             </Text>
           </Group>
-          <Button appearance="subtle" loading={loading} onClick={() => void load()} size="sm">
-            Refresh
-          </Button>
+          <Group gap="8" style={{flex: 'none'}}>
+            {!needsSetup && (
+              <Button appearance="subtle" onClick={() => setShowSettings((open) => !open)} size="sm">
+                Settings
+              </Button>
+            )}
+            <Button appearance="subtle" loading={loading} onClick={() => void load()} size="sm">
+              Refresh
+            </Button>
+          </Group>
         </Group>
+
+        {(needsSetup || showSettings) && (
+          <div style={{maxWidth: 520}}>
+            <SetupForm
+              context={context}
+              onCancel={needsSetup ? undefined : () => setShowSettings(false)}
+              onSaved={() => {
+                setShowSettings(false);
+                void load();
+              }}
+            />
+          </div>
+        )}
 
         {error && <Alert intent="danger">{error}</Alert>}
         {otherProject.length > 0 && (
@@ -130,7 +156,7 @@ function FxExperiments({context}: {context: ExtensionContext}) {
             </Group>
           </Alert>
         )}
-        {!rows && !error && (
+        {!rows && !error && !needsSetup && (
           <Group gap="8">
             <Spinner size="sm" />
             <Text color="fg.secondary" fontSize="sm">

@@ -1,7 +1,7 @@
 import * as App from '@zaiusinc/app-sdk';
 import {logger} from '@zaiusinc/app-sdk';
 
-import type {ActionName, ActionParams, Envelope} from '../../shared/types';
+import type {ActionName, ActionParams, ActionResults, Envelope} from '../../shared/types';
 import {CmsClient} from '../lib/cms';
 import {ActionError} from '../lib/errors';
 import {
@@ -29,6 +29,7 @@ import {
 import {FxClient} from '../lib/fx';
 import {ApiError} from '../lib/http';
 import {loadConfig} from '../lib/settings';
+import {readSetup, saveSetup} from '../lib/setup';
 import {isAction, PARSERS} from '../lib/validate';
 
 interface RequestBody {
@@ -44,7 +45,19 @@ function fail(error: string, message?: string): Envelope<never> {
   return message ? {ok: false, error, message} : {ok: false, error};
 }
 
-type Handlers = {[A in ActionName]: (deps: Deps, params: ActionParams[A]) => Promise<unknown>};
+// Setup runs without settings: it is how an install gets them. saveSetup logs itself,
+// without the secrets.
+type SetupAction = 'getSetup' | 'saveSetup';
+const SETUP: {[A in SetupAction]: (params: ActionParams[A]) => Promise<ActionResults[A]>} = {
+  getSetup: () => readSetup(),
+  saveSetup,
+};
+
+function isSetupAction(action: ActionName): action is SetupAction {
+  return Object.prototype.hasOwnProperty.call(SETUP, action);
+}
+
+type Handlers = {[A in Exclude<ActionName, SetupAction>]: (deps: Deps, params: ActionParams[A]) => Promise<unknown>};
 
 const HANDLERS: Handlers = {
   getStatus: (deps, p) => getStatus(deps, p.content),
@@ -102,6 +115,10 @@ export class CmsUiExtension extends App.Function {
     try {
       const raw = body.params && typeof body.params === 'object' && !Array.isArray(body.params) ? body.params : {};
       const params = PARSERS[action](raw as Record<string, unknown>);
+      if (isSetupAction(action)) {
+        const setup = SETUP[action] as (p: unknown) => Promise<unknown>;
+        return new App.Response(200, ok(await setup(params)));
+      }
 
       const config = await loadConfig();
       if (!config.ok) {

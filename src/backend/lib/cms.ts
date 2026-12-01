@@ -53,8 +53,9 @@ export class CmsClient {
     this.cfg = cfg;
   }
 
-  public async token(): Promise<string> {
-    if (tokenCache && tokenCache.clientId === this.cfg.clientId && tokenCache.expiresAt > Date.now() + EXPIRY_BUFFER_MS) {
+  /** `fresh` skips the cache, so checking a new secret for a cached client ID really checks it. */
+  public async token(fresh = false): Promise<string> {
+    if (!fresh && tokenCache && tokenCache.clientId === this.cfg.clientId && tokenCache.expiresAt > Date.now() + EXPIRY_BUFFER_MS) {
       return tokenCache.token;
     }
     const body = await requestJson<{access_token: string; expires_in: number}>('cms', 'CMS token', `${CMS_API}/oauth/token`, {
