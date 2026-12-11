@@ -34,7 +34,7 @@ import type {
   VariationDiff,
 } from '../../shared/types';
 import {CmsClient, CmsVersion, summarizeVersions} from './cms';
-import {datafileAudiences, fetchDatafile, isRuleLive, liveCmsRules, toRunningExperiments, type Datafile} from './datafile';
+import {datafileAudiences, fetchDatafile, forgetDatafile, isRuleLive, liveCmsRules, toRunningExperiments, type Datafile} from './datafile';
 import {loadPersonalization} from './deliveries';
 import {ActionError} from './errors';
 import {armsOf, FxClient, FxFlag, FxRule, FxRuleset, metricFor, runningCmsExperiments, summarizeRule} from './fx';
@@ -902,6 +902,17 @@ export async function checkLive({fx}: Deps, {flagKey, ruleKeys}: ActionParams['c
 export async function listAudiences({fx}: Deps): Promise<AudienceOption[]> {
   if (!fx.sdkKey) return [];
   return datafileAudiences(await fetchDatafile(fx.sdkKey));
+}
+
+/**
+ * Refresh in the panel or the view: the next reads go to FX, the CMS and the datafile CDN
+ * instead of the caches (readCache.ts, 20 s; the datafile, 30 s), so an audience, event
+ * or variation just made in FX or the CMS shows up.
+ */
+export function forgetReads({fx, cms}: Pick<Deps, 'fx' | 'cms'>): void {
+  fx.forgetReads();
+  cms.forgetReads();
+  if (fx.sdkKey) forgetDatafile(fx.sdkKey);
 }
 
 /** Flags the site would treat as CMS-driven, with their A/B rules, for "Link an existing flag". */

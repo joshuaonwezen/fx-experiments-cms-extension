@@ -271,6 +271,11 @@
   resolved "https://registry.yarnpkg.com/@isaacs/cliui/-/cliui-9.0.0.tgz#4d0a3f127058043bf2e7ee169eaf30ed901302f3"
   integrity sha512-AokJm4tuBHillT+FpMtxQ60n8ObyXBatq7jD2/JA9dxbDDokKQm8KMht5ibGzLVU9IJDIKK4TPKgMHEYMn3lMg==
 
+"@isaacs/nonrecursive-glob-match@^1.1.0":
+  version "1.1.0"
+  resolved "https://registry.yarnpkg.com/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.0.tgz#b1d69b8938aab4c292f7fde628c47dc1dbd737ef"
+  integrity sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==
+
 "@jridgewell/sourcemap-codec@^1.5.5":
   version "1.6.0"
   resolved "https://registry.yarnpkg.com/@jridgewell/sourcemap-codec/-/sourcemap-codec-1.6.0.tgz#f4c663e862f06dc98ca4d453862c46902789a18d"
@@ -1359,26 +1364,26 @@
     convert-source-map "^2.0.0"
     tinyrainbow "^3.1.0"
 
-"@zaiusinc/app-forms-schema@^2.0.0":
-  version "2.0.1"
-  resolved "https://registry.yarnpkg.com/@zaiusinc/app-forms-schema/-/app-forms-schema-2.0.1.tgz#c60f23b38d7a8ab92ac4bca2f0ba658761a4c224"
-  integrity sha512-xSDL1ULD5Rv+yeN08rR2OKa7X2qo/quYJJGvP9dcFxiLpnq3DhW0qkgb7dgq8Bk4vIG0hUjYpK3xpXo1v2R5WQ==
+"@zaiusinc/app-forms-schema@^2.1.0":
+  version "2.1.0"
+  resolved "https://registry.yarnpkg.com/@zaiusinc/app-forms-schema/-/app-forms-schema-2.1.0.tgz#7ba570a066cb4b57b84b97d10fe50c7eb0d5fdab"
+  integrity sha512-PTP7zMH2F6t2YohGBSdVPG1roUCgmtCdmXYnCV9T7Mfk2Tp+3F8guLwit7SFpSrCuLfAzfL0IBX75mVF4mIsRg==
   dependencies:
     ajv "^8.17.1"
 
-"@zaiusinc/app-sdk@3.6.0":
-  version "3.6.0"
-  resolved "https://registry.yarnpkg.com/@zaiusinc/app-sdk/-/app-sdk-3.6.0.tgz#95c61334c64487c970d31b931534df41d5421d64"
-  integrity sha512-vPpbNAz50csuwyE8Rc2nQUOYCVZiazHXkaB4H1DnTRJOxAf0ACxxXQQArBtM0FPu8i9WkByNZiwQXqkQA9TK5Q==
+"@zaiusinc/app-sdk@3.7.1":
+  version "3.7.1"
+  resolved "https://registry.yarnpkg.com/@zaiusinc/app-sdk/-/app-sdk-3.7.1.tgz#9e5ddb2c55c790a926253bc7a1cb70cde3674ec8"
+  integrity sha512-sOksYhDZPSxtlgh3li4L69df3UjTpz0FINXPQ3sjGP8PIMvOrdGUGe7XDHahuMuAfZ5gUxpIpR3G+IMu9Ty6wA==
   dependencies:
-    "@zaiusinc/app-forms-schema" "^2.0.0"
+    "@zaiusinc/app-forms-schema" "^2.1.0"
     ajv "^8.20.0"
     chalk "^4.1.2"
     cron-expression-validator "^1.0.20"
     csv-parser "^3.2.0"
     deep-freeze "^0.0.1"
     email-validator "^2.0.4"
-    glob "^12.0.0"
+    glob "^15.0.0"
     js-yaml "^4.2.0"
     json-schema-merge-allof "^0.8.1"
     jsonpath-rfc9535 "^1.3.0"
@@ -1601,6 +1606,13 @@ brace-expansion@^1.1.7:
   dependencies:
     balanced-match "^1.0.0"
     concat-map "0.0.1"
+
+brace-expansion@^5.0.12:
+  version "5.1.4"
+  resolved "https://registry.yarnpkg.com/brace-expansion/-/brace-expansion-5.1.4.tgz#cc914f4877f487e9bcb5c758fc5c6ac53e2bb322"
+  integrity sha512-67xbBmHsLUybwUsV3GakzDq/IcaE7bdwqj3BVasf47RkxthHS8jWUTDVydoODGiIUJbsgqDlII9SAIA83YlfHQ==
+  dependencies:
+    balanced-match "^4.0.2"
 
 brace-expansion@^5.0.8:
   version "5.0.12"
@@ -2571,18 +2583,6 @@ glob@^11.0.1:
     package-json-from-dist "^1.0.0"
     path-scurry "^2.0.0"
 
-glob@^12.0.0:
-  version "12.0.0"
-  resolved "https://registry.yarnpkg.com/glob/-/glob-12.0.0.tgz#4f75198719ab443ea433fdc023629b853532a443"
-  integrity sha512-5Qcll1z7IKgHr5g485ePDdHcNQY0k2dtv/bjYy0iuyGxQw2qSOiiXUXJ+AYQpg3HNoUMHqAruX478Jeev7UULw==
-  dependencies:
-    foreground-child "^3.3.1"
-    jackspeak "^4.1.1"
-    minimatch "^10.1.1"
-    minipass "^7.1.2"
-    package-json-from-dist "^1.0.0"
-    path-scurry "^2.0.0"
-
 glob@^13.0.3:
   version "13.0.6"
   resolved "https://registry.yarnpkg.com/glob/-/glob-13.0.6.tgz#078666566a425147ccacfbd2e332deb66a2be71d"
@@ -2591,6 +2591,14 @@ glob@^13.0.3:
     minimatch "^10.2.2"
     minipass "^7.1.3"
     path-scurry "^2.0.2"
+
+glob@^15.0.0:
+  version "15.0.2"
+  resolved "https://registry.yarnpkg.com/glob/-/glob-15.0.2.tgz#99dcf7dafef5ac7c4bd92d46f5f62e7e75032de3"
+  integrity sha512-/1BMdVXr0J+N1dQKcx8Nj7gHaJxXNAGwlqzrXigELQiILxcVpA40s7UhFB42DBafzHnqOZTPJ955/Gf308xKjA==
+  dependencies:
+    minimatch "^11.0.10"
+    path-scurry "^4.1.0"
 
 globals@^14.0.0:
   version "14.0.0"
@@ -3268,6 +3276,14 @@ minimatch@^10.1.1, minimatch@^10.2.2:
   dependencies:
     brace-expansion "^5.0.8"
 
+minimatch@^11.0.10:
+  version "11.0.10"
+  resolved "https://registry.yarnpkg.com/minimatch/-/minimatch-11.0.10.tgz#082ab490cc2f93849ecd04eed8175060fdd7c5c8"
+  integrity sha512-L3/cjhQ5E6lft0VCp/2mO3Ic74RnutKy3rz7iGwp/6w1hKcO262g2rbfacFyw6eBig5OdI0nu5PpuA0/WQs9Tw==
+  dependencies:
+    "@isaacs/nonrecursive-glob-match" "^1.1.0"
+    brace-expansion "^5.0.12"
+
 minimatch@^3.1.2, minimatch@^3.1.5:
   version "3.1.5"
   resolved "https://registry.yarnpkg.com/minimatch/-/minimatch-3.1.5.tgz#580c88f8d5445f2bd6aa8f3cadefa0de79fbd69e"
@@ -3490,6 +3506,11 @@ path-scurry@^2.0.0, path-scurry@^2.0.2:
   dependencies:
     lru-cache "^11.0.0"
     minipass "^7.1.2"
+
+path-scurry@^4.1.0:
+  version "4.1.1"
+  resolved "https://registry.yarnpkg.com/path-scurry/-/path-scurry-4.1.1.tgz#6c7c9aaa707d4b15183a6cf4acd0f4035dd146f7"
+  integrity sha512-OUNyapo6VSWqXnt5z4+jhcd6/f8wYPXsxSPPkZXCI6fNHj+2AQk4wmc1KzDMVTKdSMNFjUbTOQGam3WNMIQ+LQ==
 
 pathe@^2.0.3:
   version "2.0.3"
