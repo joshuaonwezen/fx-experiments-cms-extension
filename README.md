@@ -11,6 +11,7 @@ Documentation: [walkthrough](https://opti.joshuaonwezen.dev/demo/cms-ui-extensio
 
 ### Feature Experimentation sidebar (per page)
 - Lists the page's CMS variations and shows which one is open.
+- **Refresh** reads everything again from FX, the CMS and the site's datafile, past the backend's caches: the page's status, and the audience and event lists the pickers loaded (otherwise read once per editor session). Retry, saving the settings and the results' **Refresh** do the same, so an audience, event or variation just made in FX or the CMS shows up without reloading the editor.
 - A page without a link offers **Run experiment** or **Run personalization**. A page has one or the other; unlink to switch.
 - **Run experiment** asks for three things: the variations, at least one metric (FX refuses an A/B rule without one), and who takes part (audiences by name, traffic %). It then creates:
   - **the flag**, with the `cms_flag` and `cms_key` variables set as defaults, so a variation added later in FX inherits them. Flag key and name are suggested and sit under *Advanced*;
@@ -37,7 +38,7 @@ Documentation: [walkthrough](https://opti.joshuaonwezen.dev/demo/cms-ui-extensio
 - **Link existing flag** adopts a flag from the project's CMS flags. **Unlink** removes the link only; nothing changes in FX.
 
 ### Experiments view
-Every linked experiment and personalization on the CMS instance: status (including ended tests and their winner), the split or the personalization's rows, primary metric, start and pause (or turn on and off), links to the results and the flag, clean-up of links whose flag is gone, and the CMS flags in FX that no page links to.
+Every linked experiment and personalization on the CMS instance: status (including ended tests and their winner), the split or the personalization's rows, primary metric, start and pause (or turn on and off), links to the results and the flag, clean-up of links whose flag is gone, and the CMS flags in FX that no page links to. Its **Refresh** reads past the backend's caches too.
 
 ## Setup
 
@@ -83,7 +84,8 @@ These come from the CMS UI extensions platform (beta, SDK 1.1.0) and the CMS API
 - **FX refuses to delete a rule that is on.** Removing a personalization row turns it off first.
 - **The App Directory shows one settings form per app per OCP account**, while each CMS instance has its own install. The setup form in the CMS fills that gap: OCP runs its call under the install of the CMS the editor is in.
 - **Preview links come from the page's public URL**, so the CMS application's host must be the site's address.
-- **The CMS and FX APIs rate-limit.** The CMS token endpoint answered 429 when every call fetched its own token, so one token is shared across the install (secrets store), reads are cached for 20 seconds (`readCache.ts`, cleared by any write), a 429 is retried twice and then reported, and the going-live check polls only the site's datafile.
+- **Audiences come from the site's datafile**, and FX lists an audience there only while a running rule in that environment uses it. A new audience, or one used only by paused or draft rules, can't be picked until a rule that uses it runs; **Refresh** then shows it. FX's CDN can take up to two minutes to serve a new datafile.
+- **The CMS and FX APIs rate-limit.** The CMS token endpoint answered 429 when every call fetched its own token, so one token is shared across the install (secrets store), reads are cached for 20 seconds (`readCache.ts`, cleared by any write) and the site's datafile for 30 (`datafile.ts`), **Refresh** clears both (read-only actions only), a 429 is retried twice and then reported, and the going-live check polls only the site's datafile.
 - **Extensions can't open new tabs.** The CMS loads extensions in a sandboxed frame without `allow-popups`, so **Open flag in FX**, **Full results in FX**, **Preview** and the view's **Results** and **Flag** are real links that copy themselves on a plain click and say so; right-click › Open link in new tab opens them. Once the CMS allows popups, a plain click opens them.
 
 ## Security
@@ -133,7 +135,7 @@ Publishing a new dev version moves existing installs onto it.
 | `src/backend/lib/experiments.ts` | The actions: create, sync/remove variations, metrics, traffic, audiences, target, start/pause, end, delete, archive, link, list |
 | `src/backend/lib/personalization.ts` | The personalization actions: create, add/remove a row, turn on/off, audiences, order |
 | `src/backend/lib/deliveries.ts` | A flag's targeted deliveries as personalization rows: summary, rule keys and names, ordering |
-| `src/backend/lib/readCache.ts` | The 20-second read cache shared by the FX and CMS clients |
+| `src/backend/lib/readCache.ts` | The 20-second read cache shared by the FX and CMS clients, cleared by any write and by **Refresh** |
 | `src/backend/lib/datafile.ts` | The site's datafile: live CMS rules (with per-variation variables), live check, audiences |
 | `src/backend/lib/fx.ts` | Flags API v1 and v2 events client |
 | `src/backend/lib/results.ts` | Results summary: primary metric, lift, leader |

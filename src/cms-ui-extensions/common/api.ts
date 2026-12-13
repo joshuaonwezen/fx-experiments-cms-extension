@@ -23,15 +23,21 @@ const FALLBACK_MESSAGES: Record<string, string> = {
   delete_disabled: 'Deleting variations is turned off. An admin can turn it on in the app settings.',
 };
 
-/** Calls one backend action; resolves with its result or throws CallError. */
+/**
+ * Calls one backend action; resolves with its result or throws CallError. `fresh` is for
+ * Refresh: the backend reads FX, the CMS and the datafile again instead of its caches
+ * (read-only actions only).
+ */
 export async function call<A extends ActionName>(
   context: ExtensionContext,
   action: A,
   params: ActionParams[A],
+  {fresh = false}: {fresh?: boolean} = {},
 ): Promise<ActionResults[A]> {
+  const body = fresh ? {action, params, fresh} : {action, params};
   // The CMS rejects with an empty "[ExtensionService] Failed to invoke function:" when the
   // backend throws instead of answering.
-  const response = await context.extension.invokeFunction(CMS_EXTENSION_FUNCTION_ID, {action, params}).catch(() => {
+  const response = await context.extension.invokeFunction(CMS_EXTENSION_FUNCTION_ID, body).catch(() => {
     throw new CallError('backend_unreachable', FALLBACK_MESSAGES.backend_unreachable);
   });
   const envelope = response.data as Envelope<ActionResults[A]> | undefined;

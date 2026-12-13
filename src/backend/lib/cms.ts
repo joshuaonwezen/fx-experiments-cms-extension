@@ -151,6 +151,11 @@ export class CmsClient {
     return `cms:${this.cfg.clientId}`;
   }
 
+  /** Refresh: the next reads go to the CMS instead of the read cache. */
+  public forgetReads(): void {
+    clearScope(this.cacheScope);
+  }
+
   /** `cache` only for reads nothing waits on: the publish check reads a version back on purpose. */
   private async get<T>(label: string, path: string, {cache = false} = {}): Promise<T | null> {
     return cache ? cachedRead(this.cacheScope, path, () => this.send<T>(label, path)) : this.send<T>(label, path);

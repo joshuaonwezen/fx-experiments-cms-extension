@@ -29,10 +29,11 @@ export function ResultsSummary({
   const [note, setNote] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
+  // `fresh` for the Refresh button: read past the backend's caches.
+  const load = useCallback(async (fresh = false) => {
     setLoading(true);
     try {
-      const answer = await call(context, 'getResults', {content: contentRef});
+      const answer = await call(context, 'getResults', {content: contentRef}, {fresh});
       setResults(answer.results);
       setNote(answer.note);
       onLeader?.(answer.results?.leader ?? null);
@@ -51,7 +52,7 @@ export function ResultsSummary({
     <Group flexDirection="column" gap="8">
       <div className="ui-card-title">
         <span>Results{results ? `: ${results.metric}` : ''}</span>
-        <Button appearance="subtle" loading={loading} onClick={() => void load()} size="sm">
+        <Button appearance="subtle" loading={loading} onClick={() => void load(true)} size="sm">
           Refresh
         </Button>
       </div>

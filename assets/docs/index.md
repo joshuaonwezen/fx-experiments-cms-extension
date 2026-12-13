@@ -26,6 +26,10 @@ winner when it ends. Walkthrough: [Feature Experimentation extension](https://op
 The links to FX (the flag, the full results) and the variation previews copy themselves when clicked, because the CMS
 doesn't let extensions open new tabs: paste the link into a new tab, or right-click it and choose Open link in new tab.
 
+**Refresh** reads everything again from FX and the CMS, so an audience, event or variation you just made there shows
+up without reloading the editor. An audience can be picked once a running rule in FX uses it: the site's datafile, which
+the app reads audiences from, lists only those.
+
 ## What your site needs
 
 Your site decides which CMS variation to show from the FX decision. It has to:

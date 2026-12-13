@@ -37,11 +37,12 @@ function FxExperiments({context}: {context: ExtensionContext}) {
   const [needsSetup, setNeedsSetup] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
 
-  const load = useCallback(async () => {
+  // `fresh` for the Refresh button: read past the backend's caches.
+  const load = useCallback(async (fresh = false) => {
     setLoading(true);
     setError(null);
     try {
-      setOverview(await call(context, 'listExperiments', {}));
+      setOverview(await call(context, 'listExperiments', {}, {fresh}));
       setNeedsSetup(false);
     } catch (e) {
       if (isNotConfigured(e)) setNeedsSetup(true);
@@ -50,7 +51,7 @@ function FxExperiments({context}: {context: ExtensionContext}) {
       setLoading(false);
     }
     // Secondary: flags FX has that no page links to.
-    call(context, 'listCmsFlags', {}).then(
+    call(context, 'listCmsFlags', {}, {fresh}).then(
       (flags) => setUnlinked(flags.filter((f) => !f.linked)),
       () => setUnlinked(null),
     );
@@ -133,7 +134,7 @@ function FxExperiments({context}: {context: ExtensionContext}) {
                 Settings
               </Button>
             )}
-            <Button appearance="subtle" loading={loading} onClick={() => void load()} size="sm">
+            <Button appearance="subtle" loading={loading} onClick={() => void load(true)} size="sm">
               Refresh
             </Button>
           </Group>

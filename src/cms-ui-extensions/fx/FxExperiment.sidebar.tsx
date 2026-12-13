@@ -46,11 +46,11 @@ function FxExperiment({context}: {context: ExtensionContext}) {
   const audiencesRequested = useRef(false);
 
   const refresh = useCallback(
-    async (ref: ContentRef) => {
+    async (ref: ContentRef, fresh = false) => {
       const id = ++requestId.current;
       setLoading(true);
       try {
-        const next = await call(context, 'getStatus', {content: ref});
+        const next = await call(context, 'getStatus', {content: ref}, {fresh});
         if (id !== requestId.current) return;
         setStatus(next);
         setLoadError(null);
@@ -80,27 +80,41 @@ function FxExperiment({context}: {context: ExtensionContext}) {
     else setStatus(null);
   }, [contentRef, refresh]);
 
+  // The event and audience lists are read once per editor session, when a panel first
+  // needs them (loadEvents, loadAudiences), and again on Refresh (onRefresh).
+  const fetchEvents = useCallback(
+    async (fresh = false) => {
+      eventsRequested.current = true;
+      try {
+        setEvents(await call(context, 'listEvents', {}, {fresh}));
+      } catch (error) {
+        eventsRequested.current = false;
+        setLoadError(error as Error);
+      }
+    },
+    [context],
+  );
+
   const loadEvents = useCallback(async () => {
-    if (eventsRequested.current) return;
-    eventsRequested.current = true;
-    try {
-      setEvents(await call(context, 'listEvents', {}));
-    } catch (error) {
-      eventsRequested.current = false;
-      setLoadError(error as Error);
-    }
-  }, [context]);
+    if (!eventsRequested.current) await fetchEvents();
+  }, [fetchEvents]);
+
+  const fetchAudiences = useCallback(
+    async (fresh = false) => {
+      audiencesRequested.current = true;
+      try {
+        setAudiences(await call(context, 'listAudiences', {}, {fresh}));
+      } catch {
+        // The picker falls back to the audience IDs from the app settings.
+        setAudiences([]);
+      }
+    },
+    [context],
+  );
 
   const loadAudiences = useCallback(async () => {
-    if (audiencesRequested.current) return;
-    audiencesRequested.current = true;
-    try {
-      setAudiences(await call(context, 'listAudiences', {}));
-    } catch {
-      // The picker falls back to the audience IDs from the app settings.
-      setAudiences([]);
-    }
-  }, [context]);
+    if (!audiencesRequested.current) await fetchAudiences();
+  }, [fetchAudiences]);
 
   const createEvent = useCallback(
     async (key: string, name: string) => {
@@ -111,9 +125,20 @@ function FxExperiment({context}: {context: ExtensionContext}) {
     [context],
   );
 
+  // Refresh, Retry and a settings save read everything again past the backend's caches
+  // (FX and CMS reads, 20 s; the datafile, 30 s): the status, and the event and audience
+  // lists a panel has loaded. So an audience, event or variation just made in FX or the
+  // CMS shows up without reloading the editor. The lists go after the status, so their
+  // cache clears don't land in the middle of its reads.
   const onRefresh = useCallback(() => {
-    if (contentRef) void refresh(contentRef);
-  }, [contentRef, refresh]);
+    if (!contentRef) return;
+    void refresh(contentRef, true).then(() =>
+      Promise.all([
+        eventsRequested.current ? fetchEvents(true) : null,
+        audiencesRequested.current ? fetchAudiences(true) : null,
+      ]),
+    );
+  }, [contentRef, refresh, fetchEvents, fetchAudiences]);
 
   // A test that just started reaches the site with the next datafile (FX and its CDN
   // cache it for about a minute); check again until it is there, for up to five minutes.

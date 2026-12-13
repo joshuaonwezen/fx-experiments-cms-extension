@@ -12,6 +12,7 @@ import {
   Deps,
   endExperiment,
   forgetLink,
+  forgetReads,
   getResults,
   getStatus,
   linkExisting,
@@ -44,6 +45,8 @@ import {isAction, PARSERS} from '../lib/validate';
 interface RequestBody {
   action?: unknown;
   params?: unknown;
+  /** Refresh: read past the caches. Honoured for read-only actions only. */
+  fresh?: unknown;
 }
 
 function ok<T>(result: T): Envelope<T> {
@@ -149,6 +152,7 @@ export class CmsUiExtension extends App.Function {
         profile: config.profile,
         allowDelete: config.allowDelete,
       };
+      if (body.fresh === true && READ_ONLY.has(action)) forgetReads(deps);
       const handler = HANDLERS[action] as (deps: Deps, params: unknown) => Promise<unknown>;
       const result = await handler(deps, params);
       if (!READ_ONLY.has(action)) logger.info('audit', action, auditFields(params as Record<string, unknown>));

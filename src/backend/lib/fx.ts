@@ -127,6 +127,11 @@ export class FxClient {
     return `fx:${this.cfg.projectId}:${token}`;
   }
 
+  /** Refresh: the next reads go to FX instead of the read cache. */
+  public forgetReads(): void {
+    clearScope(this.cacheScope);
+  }
+
   private request<T>(label: string, url: string, init: RequestInit = {}) {
     const send = () =>
       requestJson<T>('fx', label, url, {

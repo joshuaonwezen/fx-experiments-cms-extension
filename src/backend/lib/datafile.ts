@@ -58,6 +58,11 @@ export async function fetchDatafile(sdkKey: string, {fresh = false} = {}): Promi
   return datafile;
 }
 
+/** Refresh: the next read of this SDK key's datafile goes to the CDN. */
+export function forgetDatafile(sdkKey: string): void {
+  cache.delete(sdkKey);
+}
+
 /** One live rule's CMS footprint, before the caller adds names and URLs. */
 export interface LiveCmsRule {
   flagKey: string;
